@@ -27,8 +27,8 @@ that yt2mp starts as child processes.
 FFmpeg is licensed under the GNU General Public License. The complete corresponding
 source code for the FFmpeg version shipped in a given yt2mp release is available from
 the links above and from https://ffmpeg.org/download.html. If you cannot get it there,
-open an issue at https://github.com/yt2mp/yt2mp/issues naming the yt2mp version and we
-will provide it.
+open an issue at https://github.com/yt2mp/yt2mp/issues, or email yt2mp@proton.me, naming the
+yt2mp version, and we will provide it.
 
 ## Trademarks
 

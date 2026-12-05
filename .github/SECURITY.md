@@ -19,7 +19,8 @@ anything found in an older build.
 Report it privately through GitHub:
 [**Report a vulnerability**](https://github.com/yt2mp/yt2mp/security/advisories/new)
 (Security tab → Advisories → Report a vulnerability). That creates a private
-thread visible only to you and the maintainer.
+thread visible only to you and the maintainer. If you cannot use GitHub, email
+[yt2mp@proton.me](mailto:yt2mp@proton.me) instead.
 
 Please include:
 
