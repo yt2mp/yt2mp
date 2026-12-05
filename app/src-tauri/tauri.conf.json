@@ -47,7 +47,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "appimage"],
+    "targets": ["nsis", "msi", "appimage"],
     "createUpdaterArtifacts": true,
     "resources": ["resources/*"],
     "icon": [

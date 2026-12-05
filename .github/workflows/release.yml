@@ -41,7 +41,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: nsis
+            # The MSI rides along for people (and antivirus) that prefer it;
+            # the updater manifest keeps pointing at the NSIS installer.
+            target: nsis,msi
             # What the bundler produces, relative to the bundle directory.
             artifact: "nsis/*-setup.exe"
             platform: windows-x86_64
@@ -235,6 +237,16 @@ jobs:
           files: |
             ${{ steps.collect.outputs.path }}
             ${{ steps.collect.outputs.path }}.sig
+
+      - name: Attach the MSI (Windows only, still a draft)
+        if: matrix.os == 'windows-latest'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          draft: true
+          files: |
+            app/src-tauri/target/release/bundle/msi/*.msi
+            app/src-tauri/target/release/bundle/msi/*.msi.sig
 
   # Builds latest.json from both platforms' signatures and uploads it. This is
   # the file the app polls, so it goes up only after both builds succeeded —
