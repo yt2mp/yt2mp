@@ -132,7 +132,7 @@ redistribua; todo derivado distribuído deve continuar aberto sob a GPL.
 
 ## Desenvolver, contribuir, relatar
 
-Os passos de compilação estão em [app/README.md](app/README.md#develop). Pull requests são
+Os passos de compilação estão em [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop). Pull requests são
 bem-vindos; leia antes o [CONTRIBUTING](.github/CONTRIBUTING.md). A participação segue o
 [Código de Conduta](.github/CODE_OF_CONDUCT.md). Achou um problema de segurança? Não abra um
 issue público; veja [SECURITY](.github/SECURITY.md).

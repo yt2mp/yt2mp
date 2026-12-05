@@ -134,7 +134,7 @@ redistribute it; any distributed derivative must stay open under the GPL.
 
 ## Develop, contribute, report
 
-Build steps are in [app/README.md](app/README.md#develop). Pull requests are welcome;
+Build steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop). Pull requests are welcome;
 read [CONTRIBUTING](.github/CONTRIBUTING.md) first. Participation follows the
 [Code of Conduct](.github/CODE_OF_CONDUCT.md). Found a security problem? Do not open a
 public issue; see [SECURITY](.github/SECURITY.md).

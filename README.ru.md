@@ -134,7 +134,7 @@ Creative Commons или разрешённое), и соблюдайте авт�
 
 ## Разработка, вклад, сообщения
 
-Шаги сборки в [app/README.md](app/README.md#develop). Pull request'ы приветствуются; сначала
+Шаги сборки в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop). Pull request'ы приветствуются; сначала
 прочитайте [CONTRIBUTING](.github/CONTRIBUTING.md). Участие регулируется
 [Кодексом поведения](.github/CODE_OF_CONDUCT.md). Нашли уязвимость? Не создавайте публичный
 issue; см. [SECURITY](.github/SECURITY.md).

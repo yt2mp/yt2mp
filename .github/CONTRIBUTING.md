@@ -25,9 +25,8 @@ This repository is the desktop app only. The landing page lives in
 [yt2mp/yt2mp-web](https://github.com/yt2mp/yt2mp-web) and the Android app in
 [yt2mp/yt2mp-APK](https://github.com/yt2mp/yt2mp-APK).
 
-- **`app/`** — the Tauri desktop app, which does all the actual work.
-  A Rust backend in `src-tauri/src/` and a React frontend in `src/`.
-- Shared pieces live inside `app/`: `app/scripts/version.mjs` and `app/branding/`.
+- A Rust backend in `src-tauri/src/` and a React frontend in `src/`.
+- `scripts/version.mjs` bumps the version everywhere; `branding/` holds the logo files.
 
 The landing page reads the version from its own repo; bump it there after a release.
 
@@ -38,7 +37,6 @@ toolchain and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisi
 for your OS.
 
 ```bash
-cd app
 bun install
 bun run fetch:binaries   # downloads yt-dlp, ffmpeg and quickjs into resources/
 bun run tauri:dev
@@ -52,8 +50,8 @@ starts but cannot download anything.
 Run both. CI runs them too, but finding out locally is faster:
 
 ```bash
-cd app && bun run test:rust   # 58 tests
-cd app && bun run build       # tsc --noEmit + vite build
+bun run test:rust   # 58 tests
+bun run build       # tsc --noEmit + vite build
 ```
 
 ## What the code expects of you
@@ -66,7 +64,7 @@ cd app && bun run build       # tsc --noEmit + vite build
   real coverage of the parts that break in the field — error classification,
   browser detection, format selection. A change to any of those should come
   with a test that would have failed before it.
-- **Never commit secrets.** `app/src-tauri/.env` holds API keys and is
+- **Never commit secrets.** `src-tauri/.env` holds API keys and is
   gitignored. Check `git diff --cached` before committing.
 - **One logical change per PR.** A fix plus an unrelated refactor is two PRs.
 
@@ -80,7 +78,7 @@ blank line, then as much explanation as the change deserves. Look at
 ## Versions and releases
 
 **Patch bumps only.** A release goes 0.7.1 → 0.7.2, never 0.8.0, regardless of
-how large the change feels. `app/scripts/version.mjs` enforces this and refuses a
+how large the change feels. `scripts/version.mjs` enforces this and refuses a
 minor or major bump unless told explicitly. Only the repo owner decides those.
 
 Contributors do not need to bump anything — releases are cut by the maintainer,

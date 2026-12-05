@@ -59,16 +59,14 @@ jobs:
       # forever or never offers one at all. Run with no argument, this reports
       # and exits non-zero when they disagree.
       - name: Versions agree across every file
-        run: bun app/scripts/version.mjs
+        run: bun scripts/version.mjs
 
       - name: Install frontend dependencies
-        working-directory: app
         run: bun install --frozen-lockfile
 
       # `bun run build` is `tsc --noEmit && vite build`, so this is the type
       # check and the bundle in one step — exactly what the release runs.
       - name: Type-check and build the frontend
-        working-directory: app
         run: bun run build
 
   # Rust: formatting, lints and the test suite. Ubuntu only — the code that
@@ -107,7 +105,6 @@ jobs:
       # resolve their own ffmpeg, and prefer this folder, so the file is named
       # to be obviously not an ffmpeg if it ever were reached.
       - name: Satisfy the bundle-resources glob
-        working-directory: app
         run: |
           mkdir -p src-tauri/resources
           echo "placeholder for CI — see .github/workflows/ci.yml" \
@@ -115,7 +112,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: src-tauri
 
       # Same WebKitGTK 4.1 packages the release needs: the tauri crate links
       # against them even to compile the test binary.
@@ -175,7 +172,6 @@ jobs:
       # browser profile), and "passed" tells you nothing about which of those
       # actually ran.
       - name: Tests
-        working-directory: app
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --nocapture
 
       # A failed test prints its assertion deep in the log, and the run's
@@ -187,7 +183,6 @@ jobs:
       # authenticated log download.
       - name: Name the failures
         if: failure()
-        working-directory: app
         # `set +e` and a `|| true` on every filter: a non-matching grep exits
         # 1, which under the default shell settings kills this step before it
         # reports anything — which is exactly what happened the first time.
@@ -229,7 +224,6 @@ jobs:
       # over-long argument list) that are not worth failing a build over.
       # Printed so a new one is visible in the log without blocking a merge.
       - name: Clippy
-        working-directory: app
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --all-targets
 
   # Every URL the app downloads from, checked with a HEAD request.
@@ -252,7 +246,6 @@ jobs:
           bun-version: latest
 
       - name: Every download URL still resolves
-        working-directory: app
         run: |
           set -u
           # The script prints its own URLs — both platforms', whichever host

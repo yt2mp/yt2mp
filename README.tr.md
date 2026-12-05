@@ -130,7 +130,7 @@ her türev GPL altında açık kalmak zorundadır.
 
 ## Geliştirme, katkı, bildirim
 
-Derleme adımları [app/README.md](app/README.md#develop) içinde. Pull request'ler açıktır;
+Derleme adımları [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop) içinde. Pull request'ler açıktır;
 önce [CONTRIBUTING](.github/CONTRIBUTING.md) dosyasını oku. Katılım
 [Davranış Kuralları](.github/CODE_OF_CONDUCT.md)'na tabidir. Güvenlik açığı mı buldun?
 Herkese açık issue açma; bkz. [SECURITY](.github/SECURITY.md).

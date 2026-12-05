@@ -1,7 +1,7 @@
 // Bumps the version everywhere at once.
 //
-//   bun app/scripts/version.mjs 0.6.1
-//   bun app/scripts/version.mjs            # prints what each file currently says
+//   bun scripts/version.mjs 0.6.1
+//   bun scripts/version.mjs            # prints what each file currently says
 //
 // The version used to live in four files that were edited by hand, and they
 // had already drifted: the site said 0.4.0 while the app said 0.5.0. That is
@@ -9,7 +9,7 @@
 // re-offers an update forever or never offers one at all.
 //
 // tauri.conf.json is not in the list below: it reads "../package.json"
-// directly, so the Tauri bundler picks up app/package.json on its own.
+// directly, so the Tauri bundler picks up package.json on its own.
 //
 // RULE: bump the patch digit only. A release is 0.7.1, then 0.7.2 — never
 // 0.8.0, no matter how large the change feels. The project reached 0.7.0 by
@@ -20,7 +20,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const ROOT = path.join(import.meta.dirname, "..", "..");
+const ROOT = path.join(import.meta.dirname, "..");
 
 // Each entry names one file, a regex that captures the version, and how to put
 // a new one back. The regexes are deliberately narrow — `[package]` in
@@ -28,12 +28,12 @@ const ROOT = path.join(import.meta.dirname, "..", "..");
 // never rewritten by accident.
 const TARGETS = [
   {
-    file: "app/package.json",
+    file: "package.json",
     find: /("version"\s*:\s*")([^"]+)(")/,
     what: "Tauri app package.json (also feeds tauri.conf.json)",
   },
   {
-    file: "app/src-tauri/Cargo.toml",
+    file: "src-tauri/Cargo.toml",
     // Anchored to the [package] table: `\[package\]` then the first `version =`
     // that follows. Dependency versions live under other tables and are safe.
     find: /(\[package\][\s\S]*?\nversion\s*=\s*")([^"]+)(")/,
@@ -45,7 +45,7 @@ const TARGETS = [
     // stale the commit that bumps everything else still shows a dirty tree
     // afterwards — and it silently drifted to 0.6.4 that way once already.
     // Anchored to this package's own entry so no dependency is touched.
-    file: "app/src-tauri/Cargo.lock",
+    file: "src-tauri/Cargo.lock",
     // `\r?\n`, not `\n`: git checks this file out with CRLF endings on Windows,
     // and a bare `\n` silently stops matching there — the script would report
     // "not found" and refuse the bump on the one platform that builds it.
