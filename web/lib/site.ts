@@ -27,14 +27,14 @@ const RELEASE_DOWNLOAD = `${REPO_URL}/releases/latest/download`;
 export const GITHUB_URL = `${RELEASE_DOWNLOAD}/${INSTALLER_NAME}`;
 export const LINUX_URL = `${RELEASE_DOWNLOAD}/${APPIMAGE_NAME}`;
 
-// The Android app is built in its own private repo and versioned on its own.
-// Visitors cannot read a private repo's releases, so each APK is also published
-// here, on this public repo, under an `android-v*` tag. That tag must not start
-// with `v` (it would trigger release.yml) and the release is created with
-// --latest=false so `releases/latest` stays the desktop build the updater reads.
-export const APK_VERSION = "2.0.0";
-export const APK_NAME = `yt2mp-${APK_VERSION}.apk`;
-export const ANDROID_URL = `${REPO_URL}/releases/download/android-v${APK_VERSION}/${APK_NAME}`;
+// The Android app and the MSI ride on the same release as the desktop build and
+// carry its version, so one tag gives every platform. They are uploaded by hand
+// to the release (the APK is built in its own repo); a release without them
+// makes these two links 404 until they are attached.
+export const APK_NAME = `yt2mp_${VERSION}_android.apk`;
+export const ANDROID_URL = `${RELEASE_DOWNLOAD}/${APK_NAME}`;
+export const MSI_NAME = `yt2mp_${VERSION}_x64_en-US.msi`;
+export const MSI_URL = `${RELEASE_DOWNLOAD}/${MSI_NAME}`;
 
 // Mirror: Google Drive. Kept here but NOT linked from the page.
 //

@@ -2,7 +2,7 @@ import Image from "next/image";
 import CopyCommand from "@/components/CopyCommand";
 import Reveal from "@/components/Reveal";
 import DownloadSplit from "@/components/DownloadSplit";
-import {GITHUB_URL, LINUX_URL, REPO_URL, LICENSE_URL, ISSUES_URL, SITE_URL, VERSION, INSTALLER_NAME, INSTALLER_SHA256, INSTALLER_SIZE, APPIMAGE_NAME, ANDROID_URL, APK_NAME} from "@/lib/site";
+import {GITHUB_URL, LINUX_URL, REPO_URL, LICENSE_URL, ISSUES_URL, SITE_URL, VERSION, INSTALLER_NAME, INSTALLER_SHA256, INSTALLER_SIZE, APPIMAGE_NAME, ANDROID_URL, APK_NAME, MSI_URL, MSI_NAME} from "@/lib/site";
 
 // Structured data: a SoftwareApplication node so the download surfaces as a
 // rich result, plus an FAQPage built from the questions the page already
@@ -391,6 +391,9 @@ export default function Home() {
                             <p className="get-meta">
                                 {INSTALLER_NAME}
                                 {INSTALLER_SIZE ? ` (${INSTALLER_SIZE})` : ""}
+                            </p>
+                            <p className="get-meta">
+                                Prefer an MSI? <a href={MSI_URL}>{MSI_NAME}</a>
                             </p>
                         </Reveal>
                         <Reveal delay={80} className="get-card">
