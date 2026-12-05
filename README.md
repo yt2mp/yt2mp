@@ -9,7 +9,7 @@ A free desktop app that downloads from YouTube, Spotify, TikTok, Instagram, X an
 converts to 34 formats, and has a browser built in. No account, no server, no ads.
 
 [![release](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/yt2mp/yt2mp/total?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases)
+[![stars](https://img.shields.io/github/stars/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/stargazers)
 [![license](https://img.shields.io/badge/license-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
 ![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)

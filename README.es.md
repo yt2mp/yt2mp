@@ -9,7 +9,7 @@ Una aplicación de escritorio gratuita que descarga de YouTube, Spotify, TikTok,
 convierte a 34 formatos y trae un navegador integrado. Sin cuenta, sin servidor, sin anuncios.
 
 [![versión](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![descargas](https://img.shields.io/github/downloads/yt2mp/yt2mp/total?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases)
+[![stars](https://img.shields.io/github/stars/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/stargazers)
 [![licencia](https://img.shields.io/badge/licencia-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
 ![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)
