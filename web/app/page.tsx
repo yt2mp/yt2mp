@@ -2,6 +2,7 @@ import Image from "next/image";
 import CopyCommand from "@/components/CopyCommand";
 import Reveal from "@/components/Reveal";
 import DownloadSplit from "@/components/DownloadSplit";
+import OpenOnHash from "@/components/OpenOnHash";
 import {GITHUB_URL, LINUX_URL, REPO_URL, LICENSE_URL, ISSUES_URL, SITE_URL, VERSION, INSTALLER_NAME, INSTALLER_SHA256, INSTALLER_SIZE, APPIMAGE_NAME, ANDROID_URL, APK_NAME, MSI_URL, MSI_NAME} from "@/lib/site";
 
 // Structured data: a SoftwareApplication node so the download surfaces as a
@@ -200,6 +201,7 @@ export default function Home() {
                         <a href="#sites">Sites</a>
                         <a href="#convert">Convert</a>
                         <a href="#more">More</a>
+                        <a href="#privacy">Privacy</a>
                         <a href={REPO_URL} target="_blank" rel="noreferrer">
                             Source
                         </a>
@@ -211,6 +213,7 @@ export default function Home() {
             </header>
 
             <main id="top">
+                <OpenOnHash />
                 <section className="hero wrap">
                     <h1 className="hero-title">
                         Paste a link.
@@ -393,7 +396,7 @@ export default function Home() {
                                 {INSTALLER_SIZE ? ` (${INSTALLER_SIZE})` : ""}
                             </p>
                             <p className="get-meta">
-                                Prefer an MSI? <a href={MSI_URL}>{MSI_NAME}</a>
+                                Prefer an MSI? <a href={MSI_URL} title={MSI_NAME}>Download the MSI</a>
                             </p>
                         </Reveal>
                         <Reveal delay={80} className="get-card">
