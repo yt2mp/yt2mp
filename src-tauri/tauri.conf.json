@@ -57,10 +57,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "copyright": "GPL-3.0-or-later",
+    "copyright": "Copyright 2026 yt2mp contributors. GPL-3.0-or-later",
+    "publisher": "yt2mp",
+    "homepage": "https://yt2mp.onrender.com",
     "category": "Utility",
-    "shortDescription": "Ad-free YouTube to MP3/MP4 downloader",
-    "longDescription": "Downloads YouTube videos as MP3 or MP4, running entirely on your own machine. No account, no server, no ads.",
+    "shortDescription": "Free downloader and converter for YouTube, Spotify, TikTok, Instagram, X and Twitch",
+    "longDescription": "Downloads video and audio from the sites you paste a link for and converts local files to 34 formats, running entirely on your own machine. No account, no server, no ads.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",

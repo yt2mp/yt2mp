@@ -70,6 +70,8 @@ Yükleyici uygulamanın yanında üç araç taşır. Hiçbiri kapalı kaynak de�
 | [FFmpeg](https://ffmpeg.org/) | GPL | birleştirme, MP3 kodlama, dönüştürme |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | yt-dlp'nin YouTube için ihtiyaç duyduğu JavaScript çalıştırıcısı |
 
+Kaynaklar ve FFmpeg kaynak kodu teklifi: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Gizlilik
 
 Hesap, analitik ve takip yok; geliştiricilere hiçbir şey gönderilmez. Uygulama başka
@@ -130,7 +132,7 @@ her türev GPL altında açık kalmak zorundadır.
 
 ## Geliştirme, katkı, bildirim
 
-Derleme adımları [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop) içinde. Pull request'ler açıktır;
+Derleme adımları [app/README.md](app/README.md#develop) içinde. Pull request'ler açıktır;
 önce [CONTRIBUTING](.github/CONTRIBUTING.md) dosyasını oku. Katılım
 [Davranış Kuralları](.github/CODE_OF_CONDUCT.md)'na tabidir. Güvenlik açığı mı buldun?
 Herkese açık issue açma; bkz. [SECURITY](.github/SECURITY.md).

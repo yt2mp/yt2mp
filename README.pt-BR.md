@@ -71,6 +71,8 @@ O instalador traz três ferramentas junto com o app. Nenhuma é proprietária.
 | [FFmpeg](https://ffmpeg.org/) | GPL | juntar, codificar MP3, converter |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | o ambiente JavaScript que o yt-dlp precisa para o YouTube |
 
+Fontes e oferta do código-fonte do FFmpeg: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Privacidade
 
 Não há conta, nem análise de uso, nem rastreamento, e nada é enviado aos mantenedores. O app
@@ -132,7 +134,7 @@ redistribua; todo derivado distribuído deve continuar aberto sob a GPL.
 
 ## Desenvolver, contribuir, relatar
 
-Os passos de compilação estão em [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop). Pull requests são
+Os passos de compilação estão em [app/README.md](app/README.md#develop). Pull requests são
 bem-vindos; leia antes o [CONTRIBUTING](.github/CONTRIBUTING.md). A participação segue o
 [Código de Conduta](.github/CODE_OF_CONDUCT.md). Achou um problema de segurança? Não abra um
 issue público; veja [SECURITY](.github/SECURITY.md).

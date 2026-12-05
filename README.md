@@ -69,6 +69,8 @@ The installer ships three tools next to the app. None of them is proprietary.
 | [FFmpeg](https://ffmpeg.org/) | GPL | merging, MP3 encoding, conversion |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | the JavaScript runtime yt-dlp needs for YouTube |
 
+Sources and the FFmpeg source offer: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Privacy
 
 There is no account, no analytics and no tracking, and nothing is sent to the
@@ -134,7 +136,7 @@ redistribute it; any distributed derivative must stay open under the GPL.
 
 ## Develop, contribute, report
 
-Build steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#develop). Pull requests are welcome;
+Build steps are in [app/README.md](app/README.md#develop). Pull requests are welcome;
 read [CONTRIBUTING](.github/CONTRIBUTING.md) first. Participation follows the
 [Code of Conduct](.github/CODE_OF_CONDUCT.md). Found a security problem? Do not open a
 public issue; see [SECURITY](.github/SECURITY.md).
