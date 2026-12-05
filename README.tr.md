@@ -93,7 +93,8 @@ kendi ücretsiz Groq anahtarın sınırı kaldırır.
 ## Kod imzalama politikası
 
 Windows yükleyicisi **henüz kod imzalı değil**. Açık kaynak projeler için ücretsiz kod
-imzalama veren [SignPath Foundation](https://signpath.org/)'a başvurduk. Onaylanırsa bu
+imzalama veren [SignPath Foundation](https://signpath.org/)'a başvurduk; önce daha fazla
+kamusal ilgi istediler, proje büyüdükçe yeniden başvuracağız. Bir sertifika alındığında bu
 bölüm bunu söyleyecek ve her sürüm elle onaydan sonra imzalanacak.
 
 - **Roller:** [Albis0](https://github.com/Albis0) her sürümün yazarı, commit sahibi,

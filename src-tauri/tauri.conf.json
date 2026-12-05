@@ -60,6 +60,7 @@
     "copyright": "Copyright 2026 yt2mp contributors. GPL-3.0-or-later",
     "publisher": "yt2mp",
     "homepage": "https://yt2mp.onrender.com",
+    "licenseFile": "../LICENSE",
     "category": "Utility",
     "shortDescription": "Free downloader and converter for YouTube, Spotify, TikTok, Instagram, X and Twitch",
     "longDescription": "Downloads video and audio from the sites you paste a link for and converts local files to 34 formats, running entirely on your own machine. No account, no server, no ads.",

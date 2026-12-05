@@ -94,9 +94,10 @@ de Spotify cada 24 horas); tu propia clave gratuita de Groq quita el límite.
 
 ## Política de firma de código
 
-El instalador de Windows **todavía no está firmado**. Hemos solicitado la firma gratuita
-para proyectos de código abierto de [SignPath Foundation](https://signpath.org/). Cuando
-se apruebe, esta sección lo dirá y cada versión se firmará tras una aprobación manual.
+El instalador de Windows **todavía no está firmado**. Solicitamos la firma gratuita para
+proyectos de código abierto de [SignPath Foundation](https://signpath.org/), que pidió más
+adopción pública antes, así que volveremos a solicitarla cuando el proyecto crezca. Cuando
+haya un certificado, esta sección lo dirá y cada versión se firmará tras una aprobación manual.
 
 - **Roles:** [Albis0](https://github.com/Albis0) es el autor, committer, revisor y
   aprobador de cada versión.

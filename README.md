@@ -92,10 +92,10 @@ checks per 24 hours); your own free Groq key removes the limit.
 
 ## Code signing policy
 
-The Windows installer is **not code-signed yet**. We have applied for free code signing
-for open source projects from [SignPath Foundation](https://signpath.org/). Once it is
-approved this section will say so, and every release will be signed after a manual
-approval.
+The Windows installer is **not code-signed yet**. We applied for free code signing for open
+source projects from [SignPath Foundation](https://signpath.org/), which asked for more
+public adoption first, so we will apply again as the project grows. When a certificate is in
+place this section will say so, and every release will be signed after a manual approval.
 
 - **Roles:** [Albis0](https://github.com/Albis0) is the author, committer, reviewer and
   approver of every release.

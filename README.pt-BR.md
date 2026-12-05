@@ -94,8 +94,9 @@ horas); sua própria chave gratuita do Groq remove o limite.
 ## Política de assinatura de código
 
 O instalador do Windows **ainda não está assinado**. Pedimos a assinatura gratuita para
-projetos de código aberto da [SignPath Foundation](https://signpath.org/). Quando for
-aprovada, esta seção dirá isso e cada versão será assinada após uma aprovação manual.
+projetos de código aberto da [SignPath Foundation](https://signpath.org/), que pediu mais
+adoção pública antes, então pediremos de novo quando o projeto crescer. Quando houver um
+certificado, esta seção dirá isso e cada versão será assinada após uma aprovação manual.
 
 - **Papéis:** [Albis0](https://github.com/Albis0) é o autor, committer, revisor e aprovador
   de cada versão.

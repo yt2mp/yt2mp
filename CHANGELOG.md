@@ -1,0 +1,94 @@
+# Changelog
+
+All notable changes to yt2mp. Versions follow the app; the Android app and the website
+carry the same number. Dates are release dates.
+
+## Unreleased
+
+- Windows installer now also comes as an MSI (machine-wide install, asks for administrator
+  rights); the regular installer still installs per user and is what the app updates with.
+- Android app released with the same version number as the desktop app (0.8.3).
+- Installers show the GPL license page and carry a publisher name, homepage and copyright.
+- Added `THIRD_PARTY_NOTICES.md` with the licenses of the bundled tools and the FFmpeg
+  source offer.
+- The repository now holds the desktop app only; the website and the Android app live in
+  their own repositories.
+
+## 0.8.3 (2026-10-31)
+
+- Choose H.264 or AV1 on the quality card; the sizes shown are the sizes that arrive.
+- Playlist and "Best" downloads default to H.264; rows served only as AV1 are tagged.
+
+## 0.8.2 (2026-10-23)
+
+- AI search runs through the project's own server and works again on Groq's current models.
+- Daily allowance of 5 AI searches and 5 Spotify checks on the shared keys; your own Groq
+  key lifts it.
+- Built-in browser: start page with shortcuts and starred sites, tab joins the toolbar,
+  clear cookies, cache and history from Settings (the way out of a stuck "Access denied").
+- Settings split into pages; history moved to its own tab.
+
+## 0.8.1 (2026-09-26)
+
+- The converter takes many files at once in a queue and supports 34 formats; saved files
+  start with `yt2mp-`.
+
+## 0.8.0 (2026-09-26)
+
+- The converter turns any video, song or picture into other formats.
+- Built-in browser with tabs in the title bar, one lasting profile, and a Download button
+  that sends the page to the right source. Sign-in popups open as real windows.
+
+## 0.7.16 (2026-09-26)
+
+- The converter copies streams when it can, encodes on the graphics card, and shows the
+  time left.
+
+## 0.7.15 (2026-09-26)
+
+- Spotify links, matched on YouTube Music.
+
+## 0.7.14 (2026-09-26)
+
+- Warm dark theme and new accent colors for Link, AI, Convert and Find.
+
+## 0.7.13 (2026-09-26)
+
+- Instagram photo posts explain themselves; errors appear as notes; toasts for updates.
+
+## 0.7.12 (2026-09-26)
+
+- New logo and sharper title bar and taskbar icons; the theme button flips light and dark
+  in one click; the sites' own logos on the download rows.
+
+## 0.7.11 (2026-09-26)
+
+- Asks where downloads go once, then saves there without asking.
+
+## 0.7.10 (2026-09-26)
+
+- Running downloads stay on screen; YouTube media falls back to another server when the
+  nearest one is broken.
+
+## 0.7.9 (2026-09-22)
+
+- Convert to MP4 as well as MP3; audio files get a picture, and the generated picture is
+  always bounded.
+
+## 0.7.8 (2026-09-18)
+
+- Fixed TikTok by no longer forcing a phone user agent.
+
+## 0.7.7 (2026-09-18)
+
+- Release engineering: a release is published only once both platforms are in it.
+
+## 0.7.6 (2026-09-18)
+
+- Find on page: digs downloadable videos out of pages that are not a video themselves.
+- A converted row turns into the MP3 it produced.
+
+## 0.7.5 (2026-09-09)
+
+- New tab that turns files you already have into MP3s.
+- Linux builds moved to an FFmpeg series that is still published.
