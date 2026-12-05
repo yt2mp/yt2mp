@@ -463,8 +463,11 @@ export default function Home() {
                                     . Once it is approved, this section will say so, and every release will be signed with the foundation&apos;s certificate after a manual approval.
                                 </p>
                                 <p>
-                                    Roles: <a href="https://github.com/Albis0">Albis0</a> is the author, reviewer and approver of every release. Releases are built from the public source by GitHub
-                                    Actions, and only from that source. The app is free software under the GPL-3.0 and carries no proprietary components.
+                                    Roles: <a href="https://github.com/Albis0">Albis0</a> is the author, committer, reviewer and approver of every release. Releases are built from the public source by GitHub
+                                    Actions, and only from that source. The app is free software under the GPL-3.0 and carries no proprietary components: it bundles yt-dlp (Unlicense), FFmpeg (GPL) and QuickJS-ng (MIT).
+                                </p>
+                                <p>
+                                    Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See the Privacy section below.
                                 </p>
                             </div>
                         </details>
