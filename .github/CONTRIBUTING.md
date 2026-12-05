@@ -21,32 +21,21 @@ Things unlikely to be accepted:
 
 ## Repository layout
 
-Split by platform:
+This repository is the desktop app only. The landing page lives in
+[yt2mp/yt2mp-web](https://github.com/yt2mp/yt2mp-web) and the Android app in
+[yt2mp/yt2mp-APK](https://github.com/yt2mp/yt2mp-APK).
 
-- **`web/`** — the Next.js landing page, deployed to Render from the
-  `Dockerfile` at the repo root (it copies only `web/`).
 - **`app/`** — the Tauri desktop app, which does all the actual work.
   A Rust backend in `src-tauri/src/` and a React frontend in `src/`.
-- **`apk/`** — reserved for the Android app; nothing here yet.
 - Shared pieces live inside `app/`: `app/scripts/version.mjs` and `app/branding/`.
 
-They share nothing but a version number, kept in step by `app/scripts/version.mjs`.
+The landing page reads the version from its own repo; bump it there after a release.
 
 ## Getting set up
 
-This project uses [Bun](https://bun.sh). The desktop app also needs a Rust
+This project uses [Bun](https://bun.sh). The app also needs a Rust
 toolchain and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)
 for your OS.
-
-Landing page:
-
-```bash
-cd web
-bun install
-bun run dev          # http://localhost:3000
-```
-
-Desktop app:
 
 ```bash
 cd app
@@ -60,12 +49,11 @@ starts but cannot download anything.
 
 ## Before you open a PR
 
-Run all three. CI runs them too, but finding out locally is faster:
+Run both. CI runs them too, but finding out locally is faster:
 
 ```bash
 cd app && bun run test:rust   # 58 tests
 cd app && bun run build       # tsc --noEmit + vite build
-cd web && bun run build             # the landing page
 ```
 
 ## What the code expects of you

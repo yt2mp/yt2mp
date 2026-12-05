@@ -53,7 +53,7 @@ jobs:
         with:
           bun-version: latest
 
-      # The version lives in five files and they have drifted before — the
+      # The version lives in several files and they have drifted before — the
       # site said 0.4.0 while the app said 0.5.0. With an updater in the
       # picture a wrong number means the app either re-offers an update
       # forever or never offers one at all. Run with no argument, this reports
@@ -69,16 +69,6 @@ jobs:
       # check and the bundle in one step — exactly what the release runs.
       - name: Type-check and build the frontend
         working-directory: app
-        run: bun run build
-
-      - name: Install landing-site dependencies
-        working-directory: web
-        run: bun install --frozen-lockfile
-
-      # The landing page is deployed straight from main, so a broken build
-      # here is a broken site — and nothing else in the repo would catch it.
-      - name: Build the landing site
-        working-directory: web
         run: bun run build
 
   # Rust: formatting, lints and the test suite. Ubuntu only — the code that

@@ -1,8 +1,0 @@
-node_modules
-.next
-app
-apk
-web/node_modules
-web/.next
-.git
-*.md

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/public/icon.png" alt="yt2mp logo" width="112" height="112">
+<img src=".github/assets/icon.png" alt="yt2mp" width="112" height="112">
 
 # yt2mp
 
@@ -8,29 +8,29 @@
 A free desktop app that downloads from YouTube, Spotify, TikTok, Instagram, X and Twitch,
 converts to 34 formats, and has a browser built in. No account, no server, no ads.
 
-[![Release](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/yt2mp/yt2mp/total?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases)
-[![License](https://img.shields.io/badge/license-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
+[![release](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/yt2mp/yt2mp/total?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases)
+[![license](https://img.shields.io/badge/license-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
-![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20Android-15131a?style=flat-square)
+![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)
 
-**🇬🇧 English** · [🇹🇷 Türkçe](README.tr.md)
+**English** | [Türkçe](README.tr.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
-[Website](https://yt2mp.onrender.com) · [Download](https://github.com/yt2mp/yt2mp/releases/latest) · [Report a bug](https://github.com/yt2mp/yt2mp/issues)
+[Website](https://yt2mp.onrender.com) | [Download](https://github.com/yt2mp/yt2mp/releases/latest) | [Report a bug](https://github.com/yt2mp/yt2mp/issues)
 
-<img src="web/public/shots/app-youtube.webp" alt="yt2mp fetching a YouTube video, with the MP3 and video quality options listed" width="720">
+<img src=".github/assets/app-youtube.webp" alt="yt2mp fetching a YouTube video, with the MP3 and video quality options listed" width="720">
 
 </div>
 
 ## Download
 
-| | |
+| Platform | File |
 |---|---|
-| 🪟 **Windows** | `yt2mp_x.y.z_x64-setup.exe` (per user, updates itself) or `yt2mp_x.y.z_x64_en-US.msi` (machine-wide) |
-| 🐧 **Linux** | `yt2mp_x.y.z_amd64.AppImage` |
-| 🤖 **Android** | `yt2mp_x.y.z_android.apk`, same version number as the desktop app |
+| Windows | `yt2mp_x.y.z_x64-setup.exe` (per user, updates itself) or `yt2mp_x.y.z_x64_en-US.msi` (machine-wide) |
+| Linux | `yt2mp_x.y.z_amd64.AppImage` |
+| Android | `yt2mp_x.y.z_android.apk`, same version number as the desktop app |
 
-All of them are on the **[latest release](https://github.com/yt2mp/yt2mp/releases/latest)**.
+Everything is on the **[latest release](https://github.com/yt2mp/yt2mp/releases/latest)**.
 
 ## What it does
 
@@ -49,16 +49,15 @@ All of them are on the **[latest release](https://github.com/yt2mp/yt2mp/release
 - **History.** Everything you downloaded, one click to fetch it again.
 
 <p align="center">
-  <img src="web/public/shots/app-convert.webp" alt="The converter tab listing files and the formats they can become" width="720">
+  <img src=".github/assets/app-convert.webp" alt="The converter tab listing files and the formats they can become" width="720">
 </p>
 
-## Repositories
+## Other repositories
 
 | Part | Where |
 |---|---|
-| Desktop app (Tauri 2 + React + Rust) | [`app/`](app/README.md), this repo |
-| Landing page (Next.js) | [`web/`](web/README.md), this repo |
-| Android app (Kotlin + Compose) | [yt2mp/yt2mp-APK](https://github.com/yt2mp/yt2mp-APK) |
+| Landing page (Next.js) | [yt2mp/yt2mp-web](https://github.com/yt2mp/yt2mp-web) |
+| Android app (Kotlin, Compose) | [yt2mp/yt2mp-APK](https://github.com/yt2mp/yt2mp-APK) |
 
 ## Bundled software
 
@@ -80,7 +79,7 @@ the request needs:
 - **AI search** sends the words you typed, and the Spotify match check a song title,
   artist and length, to this project's server, which passes them to
   [Groq](https://groq.com) and keeps no copy. Nothing at all if you use neither. With
-  your own Groq key (Settings → AI) the app talks to Groq directly.
+  your own Groq key (Settings, AI) the app talks to Groq directly.
 - The update check asks GitHub whether a newer version exists.
 - If you let it borrow a browser session (Instagram and TikTok need one for most posts),
   the cookies stay on your computer and go only to the site they belong to.
@@ -133,24 +132,9 @@ not for copyright infringement.
 [GNU General Public License v3.0 or later](LICENSE). Use it, study it, change it,
 redistribute it; any distributed derivative must stay open under the GPL.
 
-## Why an app and not a website
+## Develop, contribute, report
 
-The download logic used to run on a server (Render's free tier). Two things killed it:
-YouTube blocks shared cloud IPs ("Sign in to confirm you're not a bot"), and the free
-instance ran out of memory under real load. Running on your own computer sidesteps both.
-
-## Develop
-
-```bash
-cd web && bun install && bun run dev      # landing page, http://localhost:3000
-```
-
-The desktop app has its own steps in [app/README.md](app/README.md#develop). Render
-builds the landing page from the root [`Dockerfile`](Dockerfile); releases are built by
-[`release.yml`](.github/workflows/release.yml) on a version tag.
-
-## Contributing and security
-
-Pull requests are welcome; read [CONTRIBUTING](.github/CONTRIBUTING.md) first.
-Participation follows the [Code of Conduct](.github/CODE_OF_CONDUCT.md). Found a
-security problem? Do not open a public issue; see [SECURITY](.github/SECURITY.md).
+Build steps are in [app/README.md](app/README.md#develop). Pull requests are welcome;
+read [CONTRIBUTING](.github/CONTRIBUTING.md) first. Participation follows the
+[Code of Conduct](.github/CODE_OF_CONDUCT.md). Found a security problem? Do not open a
+public issue; see [SECURITY](.github/SECURITY.md).

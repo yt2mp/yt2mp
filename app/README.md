@@ -123,7 +123,7 @@ bun run tauri:build   # → src-tauri/target/release/bundle/nsis/yt2mp_x.y.z_x64
 ## AI search setup (optional)
 
 The shared Groq keys are **not in the app**. They live in the environment of the
-site's server (`web/lib/ai.ts`, deployed on Render), and the app asks the site
+site's server (`lib/ai.ts` in [yt2mp-web](https://github.com/yt2mp/yt2mp-web), deployed on Render), and the app asks the site
 (`/api/ai/search`, `/api/ai/verify`). In Render, under Environment, set:
 
 ```
@@ -140,8 +140,8 @@ service). If no key is set, the site answers 503 and the app searches your raw
 text and matches Spotify on score alone instead of breaking. Nothing about the
 keys goes through GitHub or into a release.
 
-To try the server with a dev build, run the site locally (`cd web && bun run dev`
-with the keys in the environment) and start the app with
+To try the server with a dev build, run the site locally (`bun run dev` in a
+clone of [yt2mp-web](https://github.com/yt2mp/yt2mp-web), with the keys in the environment) and start the app with
 `YT2MP_AI_URL=http://localhost:3000`.
 
 **Daily allowance.** Each install gets 5 AI searches and, counted apart, 5

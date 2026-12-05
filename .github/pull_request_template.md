@@ -19,7 +19,6 @@ playlist on Windows" is worth more than "tested locally".
 
 - [ ] `cd app && bun run test:rust` passes
 - [ ] `cd app && bun run build` passes
-- [ ] `bun run build` passes from the repo root (only if the landing page changed)
 - [ ] Tried it in the running app, not only in tests
 
 ## Checklist

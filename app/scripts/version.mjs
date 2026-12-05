@@ -52,16 +52,6 @@ const TARGETS = [
     find: /(name = "yt2mp"\r?\nversion = ")([^"]+)(")/,
     what: "Cargo.lock entry for this crate",
   },
-  {
-    file: "web/package.json",
-    find: /("version"\s*:\s*")([^"]+)(")/,
-    what: "landing site package.json",
-  },
-  {
-    file: "web/lib/site.ts",
-    find: /(export const VERSION\s*=\s*")([^"]+)(")/,
-    what: "landing site (everything else on the page derives from this)",
-  },
 ];
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
