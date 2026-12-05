@@ -7,9 +7,9 @@
 // together. Do not hand-edit one of them.
 export const VERSION = "0.8.3";
 
-export const REPO_URL = "https://github.com/Albis0/yt2mp";
-export const LICENSE_URL = "https://github.com/Albis0/yt2mp/blob/main/LICENSE";
-export const ISSUES_URL = "https://github.com/Albis0/yt2mp/issues";
+export const REPO_URL = "https://github.com/yt2mp/yt2mp";
+export const LICENSE_URL = "https://github.com/yt2mp/yt2mp/blob/main/LICENSE";
+export const ISSUES_URL = "https://github.com/yt2mp/yt2mp/issues";
 
 // Canonical origin the site is served from — single source for canonical
 // URLs, the sitemap, robots, and absolute OG/Twitter image URLs.
@@ -51,7 +51,7 @@ export const DRIVE_URL =
 // back — it only embeds its own hash in latest.json — so they are measured by
 // hand from the file GitHub actually serves:
 //
-//   curl -sL https://github.com/Albis0/yt2mp/releases/latest/download/\
+//   curl -sL https://github.com/yt2mp/yt2mp/releases/latest/download/\
 //     yt2mp_<VERSION>_x64-setup.exe | sha256sum
 //
 // Measure the *downloaded* artifact, never a local build. NSIS output is not

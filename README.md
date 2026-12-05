@@ -43,7 +43,7 @@ This repo is split by platform:
 
 ## Download
 
-- **[Latest release](https://github.com/Albis0/yt2mp/releases/latest)**: grab the
+- **[Latest release](https://github.com/yt2mp/yt2mp/releases/latest)**: grab the
   Windows installer (`yt2mp_x.y.z_x64-setup.exe`) and run it. The app updates itself
   from then on.
 - Linux: `yt2mp_x.y.z_amd64.AppImage` from the same release.
@@ -115,7 +115,7 @@ binaries, some antivirus engines may flag it heuristically (a false positive com
 yt-dlp wrappers).
 
 - **MetaDefender Cloud:** _pending re-scan for the current release_. Check the SHA256
-  on the [latest release](https://github.com/Albis0/yt2mp/releases/latest) page against
+  on the [latest release](https://github.com/yt2mp/yt2mp/releases/latest) page against
   what you downloaded in the meantime.
 - **VirusTotal:** _coming soon_
 

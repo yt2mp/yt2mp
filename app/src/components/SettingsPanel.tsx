@@ -29,7 +29,7 @@ import { clearHistory } from "@/lib/history";
 import { clearBrowsingData } from "@/lib/browser";
 import { loadPrefs, resetPrefs, savePrefs, type Prefs, type SearchEngine } from "@/lib/prefs";
 
-const REPO = "Albis0/yt2mp";
+const REPO = "yt2mp/yt2mp";
 
 const THEME_OPTIONS: { id: ThemePref; label: string }[] = [
   { id: "system", label: "System" },

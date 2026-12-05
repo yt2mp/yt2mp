@@ -37,7 +37,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/Albis0/yt2mp/releases/latest/download/latest.json"
+        "https://github.com/yt2mp/yt2mp/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZDRDc0MDU5NERGQUQxODcKUldTSDBmcE5XVURYL0c4Z25QVG9STlo5d3FQWFU2UlZvdTNWNzBHUU9ERUZ4b2R0US9xVGpucHoK",
       "windows": {

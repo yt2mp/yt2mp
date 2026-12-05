@@ -10,7 +10,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 const SKIP_KEY = "yt2mp.skippedVersion";
-const RELEASES_URL = "https://github.com/Albis0/yt2mp/releases/latest";
+const RELEASES_URL = "https://github.com/yt2mp/yt2mp/releases/latest";
 
 export interface Available {
   version: string;

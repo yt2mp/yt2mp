@@ -3,7 +3,7 @@
 ## Supported versions
 
 Only the **latest release** is supported. Older releases are removed from the
-[releases page](https://github.com/Albis0/yt2mp/releases) when a new one ships,
+[releases page](https://github.com/yt2mp/yt2mp/releases) when a new one ships,
 and the app updates itself, so "upgrade to the current version" is the fix for
 anything found in an older build.
 
@@ -17,7 +17,7 @@ anything found in an older build.
 **Do not open a public issue for a security problem.**
 
 Report it privately through GitHub:
-[**Report a vulnerability**](https://github.com/Albis0/yt2mp/security/advisories/new)
+[**Report a vulnerability**](https://github.com/yt2mp/yt2mp/security/advisories/new)
 (Security tab → Advisories → Report a vulnerability). That creates a private
 thread visible only to you and the maintainer.
 
