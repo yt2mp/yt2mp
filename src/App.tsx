@@ -29,6 +29,9 @@ import WindowControls from "@/components/WindowControls";
 import SettingsPanel from "@/components/SettingsPanel";
 import ConvertPanel from "@/components/ConvertPanel";
 import ScanPanel from "@/components/ScanPanel";
+import ImagesPanel from "@/components/ImagesPanel";
+import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
+import { useIconSet } from "@/lib/iconSet";
 import FirstRun from "@/components/FirstRun";
 import AppLogo from "@/components/AppLogo";
 import Toaster, { ToneIcon } from "@/components/Toaster";
@@ -77,7 +80,7 @@ function shortcutOf(e: KeyboardEvent): KeyName | null {
 }
 import { look } from "@/lib/updater";
 import { offerUpdate } from "@/lib/updateFlow";
-import { loadPrefs } from "@/lib/prefs";
+import { loadPrefs, usePrefs } from "@/lib/prefs";
 import { toast } from "@/lib/toast";
 import {
   apply as applyTheme,
@@ -126,6 +129,7 @@ const TAB_LEADS: Record<TabId, string> = {
   ai: "Describe what you're after and yt2mp finds it on YouTube.",
   convert: "Turn a video, song or picture into another format.",
   scan: "Paste a page address to find the videos on it.",
+  images: "Paste a page address to list every picture on it. Click one to save it.",
   history: "Everything you downloaded, newest first. Click one to fetch it again.",
 };
 
@@ -146,6 +150,7 @@ const TAB_PLACEHOLDERS: Record<TabId, string> = {
   convert: "",
   // Likewise: the scan tab carries its own input, with its own placeholder.
   scan: "",
+  images: "",
   // And the history tab is a list, not an entry field.
   history: "",
 };
@@ -179,6 +184,8 @@ const DEGRADED_TABS: Partial<Record<TabId, string>> = {
 };
 
 export default function App() {
+  const iconStyle = usePrefs().iconStyle;
+  useIconSet(iconStyle);
   const [tab, setTab] = useState<TabId>(() => loadPrefs().startTab);
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -203,6 +210,9 @@ export default function App() {
   // scanner used to share that flag, and told people to finish a
   // "conversion" while they were downloading.
   const [scanBusy, setScanBusy] = useState(false);
+  // Set by the browser's Download button on a page no source recognises: the
+  // scan screen then reads that tab. `n` makes a repeat of the same tab count.
+  const [liveScan, setLiveScan] = useState<{ id: string; n: number } | null>(null);
   const [playlistBusy, setPlaylistBusy] = useState(false);
 
   // A web page in front covers the app's own screen, which stays mounted
@@ -517,6 +527,11 @@ export default function App() {
       waitForDownload("fetching another link");
       return;
     }
+    if (target.tab === "other" && target.pageTab) {
+      setTab("scan");
+      setLiveScan((prev) => ({ id: target.pageTab!, n: (prev?.n ?? 0) + 1 }));
+      return;
+    }
     setTab(target.tab);
     setUrl(target.url);
     setError(null);
@@ -551,7 +566,7 @@ export default function App() {
   // The converter is never "bare": its own list is the subject of the screen
   // from the first file on, and centring it would move the whole list every
   // time a file was added.
-  const bare = tab !== "convert" && tab !== "scan" && tab !== "history" && !info && !playlist;
+  const bare = tab !== "convert" && tab !== "scan" && tab !== "images" && tab !== "history" && !info && !playlist;
   const tabLabel = TABS.find((t) => t.id === tab)?.label ?? "yt2mp";
 
   return (
@@ -592,7 +607,13 @@ export default function App() {
           // away in Settings.
           onClick={() => setTheme(resolveTheme(theme) === "dark" ? "light" : "dark")}
         >
-          {resolveTheme(theme) === "dark" ? <MoonIcon /> : <SunIcon />}
+          {hasStyled(iconStyle, resolveTheme(theme) === "dark" ? "moon" : "sun") ? (
+            <StyleGlyph style={iconStyle} name={resolveTheme(theme) === "dark" ? "moon" : "sun"} size={17} />
+          ) : resolveTheme(theme) === "dark" ? (
+            <MoonIcon />
+          ) : (
+            <SunIcon />
+          )}
         </button>
         <button
           type="button"
@@ -609,7 +630,11 @@ export default function App() {
             }
           }}
         >
-          <GearIcon />
+          {hasStyled(iconStyle, "settings") ? (
+            <StyleGlyph style={iconStyle} name="settings" size={17} />
+          ) : (
+            <GearIcon />
+          )}
           </button>
           <WindowControls />
         </div>
@@ -654,7 +679,7 @@ export default function App() {
               is not centred like the empty state, and without it the tab opens
               on a bare "Choose files" button that never says what the tab is
               for. */}
-          {bare || tab === "convert" || tab === "scan" || tab === "history" ? (
+          {bare || tab === "convert" || tab === "scan" || tab === "images" || tab === "history" ? (
             <div className="entry-head">
               <h1 className="entry-title">{tabLabel}</h1>
               <p className="entry-lead">{TAB_LEADS[tab]}</p>
@@ -667,7 +692,9 @@ export default function App() {
           {tab === "convert" ? (
             <ConvertPanel onBusyChange={setConverting} />
           ) : tab === "scan" ? (
-            <ScanPanel onBusyChange={setScanBusy} />
+            <ScanPanel onBusyChange={setScanBusy} live={liveScan} />
+          ) : tab === "images" ? (
+            <ImagesPanel />
           ) : tab === "history" ? (
             <HistoryList
               history={history}

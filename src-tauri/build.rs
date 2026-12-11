@@ -12,6 +12,10 @@ const COMMANDS: &[&str] = &[
     "convert_file",
     "scan_page_quick",
     "scan_page_deep",
+    "scan_images",
+    "save_image",
+    "save_text",
+    "save_subs",
     "save_a_copy",
     "file_size",
     "stop_download",
@@ -38,6 +42,8 @@ const COMMANDS: &[&str] = &[
     "tab_bounds",
     "tab_navigate",
     "tab_go",
+    "tab_scan",
+    "tab_images",
     "clear_browsing_data",
 ];
 

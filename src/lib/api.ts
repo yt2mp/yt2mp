@@ -60,6 +60,21 @@ export interface VideoInfo {
   /** The link the user pasted when the media comes from elsewhere: a Spotify
    *  song downloads from YouTube Music, and history keeps the Spotify link. */
   sourceUrl?: string;
+  /** What the site publishes besides the media; shown under Advanced. */
+  details: VideoDetails;
+}
+
+export interface VideoDetails {
+  description: string;
+  tags: string[];
+  chapters: { title: string; start: number }[];
+  /** `YYYYMMDD`, or empty. */
+  uploadDate: string;
+  views: number | null;
+  likes: number | null;
+  channelUrl: string;
+  categories: string[];
+  subtitles: { code: string; name: string; auto: boolean }[];
 }
 
 export interface PlaylistEntry {
@@ -332,6 +347,39 @@ export function scanPageQuick(url: string): Promise<Found[]> {
  */
 export function scanPageDeep(url: string): Promise<Found[]> {
   return invoke<Found[]>("scan_page_deep", { url });
+}
+
+/**
+ * Reads an open browser tab for the media it is playing. Unlike the two scans
+ * above it sees the page as the signed-in user does.
+ */
+export function scanTab(id: string): Promise<Found[]> {
+  return invoke<Found[]>("tab_scan", { id });
+}
+
+/** Pictures on an open tab as it looks now: the page address and the list. */
+export function tabImages(id: string): Promise<[string, string[]]> {
+  return invoke<[string, string[]]>("tab_images", { id });
+}
+
+/** Every picture on a page, in page order. */
+export function scanImages(url: string): Promise<string[]> {
+  return invoke<string[]>("scan_images", { url });
+}
+
+/** Saves one picture into the download folder and returns where it went. */
+export function saveImage(url: string, page: string, folder?: string): Promise<string> {
+  return invoke<string>("save_image", { url, page, folder: folder ?? null });
+}
+
+/** Writes a text file into `folder` inside the download folder. */
+export function saveText(folder: string, name: string, content: string): Promise<string> {
+  return invoke<string>("save_text", { folder, name, content });
+}
+
+/** Saves one subtitle track as .srt into `folder`; resolves to the folder. */
+export function saveSubs(url: string, folder: string, lang: string, auto: boolean): Promise<string> {
+  return invoke<string>("save_subs", { url, folder, lang, auto });
 }
 
 export function stopDownload(id: string): Promise<void> {

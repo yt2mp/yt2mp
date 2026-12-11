@@ -204,6 +204,109 @@ pub struct VideoInfo {
     /// should replay the Spotify link, not the YouTube one.
     #[serde(rename = "sourceUrl", default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
+    /// Everything else the page says about the media, for the Advanced panel.
+    #[serde(default)]
+    pub details: Details,
+}
+
+/// What the site publishes besides the media itself.
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Details {
+    pub description: String,
+    pub tags: Vec<String>,
+    pub chapters: Vec<Chapter>,
+    /// yt-dlp's `YYYYMMDD`, or empty.
+    pub upload_date: String,
+    pub views: Option<u64>,
+    pub likes: Option<u64>,
+    pub channel_url: String,
+    pub categories: Vec<String>,
+    pub subtitles: Vec<SubLang>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Chapter {
+    pub title: String,
+    pub start: f64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct SubLang {
+    pub code: String,
+    pub name: String,
+    /// Machine-made rather than written by the uploader.
+    pub auto: bool,
+}
+
+fn parse_details(v: &serde_json::Value) -> Details {
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let strings = |k: &str| -> Vec<String> {
+        v.get(k)
+            .and_then(|x| x.as_array())
+            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let chapters = v
+        .get("chapters")
+        .and_then(|c| c.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    Some(Chapter {
+                        title: c.get("title")?.as_str()?.to_string(),
+                        start: c.get("start_time")?.as_f64()?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut subtitles: Vec<SubLang> = v
+        .get("subtitles")
+        .and_then(|s| s.as_object())
+        .map(|o| {
+            o.iter()
+                // Live chat is listed as a subtitle track by YouTube.
+                .filter(|(k, _)| k.as_str() != "live_chat")
+                .take(40)
+                .map(|(code, list)| SubLang {
+                    code: code.clone(),
+                    name: list
+                        .get(0)
+                        .and_then(|e| e.get("name"))
+                        .and_then(|n| n.as_str())
+                        .unwrap_or(code)
+                        .to_string(),
+                    auto: false,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // Auto captions come in hundreds of translations; only the spoken language.
+    let spoken = text("language");
+    if !spoken.is_empty() && !subtitles.iter().any(|s| s.code == spoken) {
+        if v.get("automatic_captions").and_then(|a| a.get(&spoken)).is_some() {
+            subtitles.push(SubLang { code: spoken.clone(), name: format!("{spoken} (auto)"), auto: true });
+        }
+    }
+
+    Details {
+        description: text("description"),
+        tags: strings("tags"),
+        chapters,
+        upload_date: text("upload_date"),
+        views: v.get("view_count").and_then(|x| x.as_u64()),
+        likes: v.get("like_count").and_then(|x| x.as_u64()),
+        channel_url: v
+            .get("channel_url")
+            .or_else(|| v.get("uploader_url"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string(),
+        categories: strings("categories"),
+        subtitles,
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -719,6 +822,7 @@ fn parse_video_info(value: &serde_json::Value, platform: crate::platform::Platfo
         can_embed: platform.supports_embed(),
         webpage_url,
         source_url: None,
+        details: parse_details(value),
     }
 }
 

@@ -4,6 +4,7 @@ import {
   onDownloadProgress,
   scanPageDeep,
   scanPageQuick,
+  scanTab,
   startDownload,
   stopDownload,
   type DownloadFormat,
@@ -91,9 +92,11 @@ interface ScanPanelProps {
   /// Raised while a download from this screen is running, so the app blocks
   /// tab switching the same way it does everywhere else.
   onBusyChange: (busy: boolean) => void;
+  /// Read this open browser tab instead of a typed address.
+  live?: { id: string; n: number } | null;
 }
 
-export default function ScanPanel({ onBusyChange }: ScanPanelProps) {
+export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
   const [url, setUrl] = useState("");
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const [items, setItems] = useState<Item[]>([]);
@@ -146,6 +149,30 @@ export default function ScanPanel({ onBusyChange }: ScanPanelProps) {
       });
     }
   }
+
+  // Opened from the browser's Download button on a page yt2mp has no source
+  // for: read the tab itself, which has the user's sign-in, rather than
+  // fetching the address from outside.
+  useEffect(() => {
+    if (!live) return;
+    setItems([]);
+    setPhase({ at: "quick" });
+    scanTab(live.id)
+      .then((found) => {
+        setItems(found.map(itemOf));
+        setPhase(
+          found.length > 0
+            ? { at: "results", deepDone: true }
+            : { at: "empty", deepDone: true }
+        );
+      })
+      .catch((err) =>
+        setPhase({
+          at: "error",
+          message: typeof err === "string" ? err : "That page couldn't be read.",
+        })
+      );
+  }, [live]);
 
   async function runDeep() {
     const clean = scannedUrl.current || url.trim();

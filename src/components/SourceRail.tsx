@@ -1,4 +1,8 @@
+import { useRef, useState } from "react";
 import type { Platform } from "@/lib/api";
+import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
+import { useIconSet } from "@/lib/iconSet";
+import { savePrefs, usePrefs } from "@/lib/prefs";
 import {
   InstagramLogo,
   TikTokLogo,
@@ -23,7 +27,7 @@ import {
 /// Both belong in the same rail because from the user's point of view they are
 /// just other ways to start, and a separate control would mean competing mode
 /// switches on one screen.
-export type TabId = Platform | "ai" | "convert" | "scan" | "history";
+export type TabId = Platform | "ai" | "convert" | "scan" | "images" | "history";
 
 interface TabDef {
   id: TabId;
@@ -103,6 +107,17 @@ function ScanIcon() {
   );
 }
 
+/// A framed landscape: the picture tab.
+function ImagesIcon() {
+  return (
+    <Tile color="#DB2777">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5" />
+    </Tile>
+  );
+}
+
 /// A clock face: what you did before. Not a site and not a way to start, so
 /// it sits last, apart from the tools above it.
 function HistoryIcon() {
@@ -130,6 +145,7 @@ export const TABS: TabDef[] = [
   { id: "ai", label: "AI search", short: "AI", icon: SparkIcon },
   { id: "convert", label: "Convert", short: "Convert", icon: ConvertIcon },
   { id: "scan", label: "Find on page", short: "Find", icon: ScanIcon },
+  { id: "images", label: "Images", short: "Images", icon: ImagesIcon },
   { id: "history", label: "History", short: "History", icon: HistoryIcon },
 ];
 
@@ -142,7 +158,104 @@ interface SourceRailProps {
   degraded?: Partial<Record<TabId, string>>;
 }
 
+/// The rail in the user's order: what they dragged first, then anything
+/// they have never placed (a tab added by a newer version) in the usual
+/// order.
+export function orderedTabs(order: TabId[]): TabDef[] {
+  const placed = order
+    .map((id) => TABS.find((t) => t.id === id))
+    .filter((t): t is TabDef => !!t);
+  return [...placed, ...TABS.filter((t) => !placed.includes(t))];
+}
+
+/// The sites' own logos: whatever icon style is chosen, these stay.
+const BRAND = new Set<TabId>(["youtube", "spotify", "tiktok", "instagram", "twitter", "twitch"]);
+
+/// How far a lifted entry has moved, the slot it would land in, and whether
+/// it has been let go and is settling into that slot.
+interface Drag {
+  from: number;
+  dy: number;
+  over: number;
+  settling: boolean;
+}
+
 export default function SourceRail({ active, onSelect, degraded }: SourceRailProps) {
+  const prefs = usePrefs();
+  useIconSet(prefs.iconStyle);
+  const tabs = orderedTabs(prefs.railOrder);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  // The distance between two neighbours' tops, measured when a drag starts.
+  const pitch = useRef(0);
+  // A drag ends in a click on the item it started on; that one is not a choice.
+  const dragged = useRef(false);
+
+  // Pointer events rather than the browser's drag and drop: the window takes
+  // file drops for the converter, which keeps native drag events from
+  // reaching the page. The lifted entry follows the pointer one to one, the
+  // others slide aside to open its slot, and on release it settles into it.
+  function start(e: React.PointerEvent, from: number) {
+    if (e.button !== 0 || drag) return;
+    const y0 = e.clientY;
+    const n = tabs.length;
+    const rects = items.current.map((el) => el?.getBoundingClientRect());
+    pitch.current = rects[1] && rects[0] ? rects[1].top - rects[0].top : (rects[0]?.height ?? 0);
+    const step = pitch.current;
+    let moving = false;
+    let over = from;
+    let dy = 0;
+
+    const move = (ev: PointerEvent) => {
+      if (!moving && Math.abs(ev.clientY - y0) < 6) return;
+      moving = true;
+      dy = Math.max(-from * step, Math.min((n - 1 - from) * step, ev.clientY - y0));
+      over = Math.round(from + dy / step);
+      setDrag({ from, dy, over, settling: false });
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      if (!moving) return;
+      dragged.current = true;
+      // The click that follows a drop arrives right after; later ones are real.
+      setTimeout(() => (dragged.current = false), 0);
+      setDrag({ from, dy: (over - from) * step, over, settling: true });
+      setTimeout(() => {
+        const ids = tabs.map((t) => t.id);
+        const [moved] = ids.splice(from, 1);
+        ids.splice(over, 0, moved);
+        savePrefs({ railOrder: ids });
+        setDrag(null);
+      }, 200);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+
+  // Alt+Up / Alt+Down moves the focused entry one place; focus follows it.
+  function nudge(e: React.KeyboardEvent, i: number) {
+    const to = i + (e.key === "ArrowUp" ? -1 : 1);
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || to < 0 || to >= tabs.length) return;
+    e.preventDefault();
+    const ids = tabs.map((t) => t.id);
+    [ids[i], ids[to]] = [ids[to], ids[i]];
+    savePrefs({ railOrder: ids });
+    requestAnimationFrame(() => items.current[to]?.focus());
+  }
+
+  /// Where entry `i` sits relative to its resting place while a drag is on.
+  function shift(i: number): number {
+    if (!drag) return 0;
+    if (i === drag.from) return drag.dy;
+    const step = pitch.current;
+    if (drag.from < drag.over && i > drag.from && i <= drag.over) return -step;
+    if (drag.from > drag.over && i >= drag.over && i < drag.from) return step;
+    return 0;
+  }
+
   return (
     <nav
       className="rail"
@@ -150,13 +263,18 @@ export default function SourceRail({ active, onSelect, degraded }: SourceRailPro
       aria-label="Source"
       aria-orientation="vertical"
     >
-      {TABS.map((tab) => {
+      {tabs.map((tab, i) => {
         const Icon = tab.icon;
         const isActive = tab.id === active;
         const warning = degraded?.[tab.id];
+        const custom = prefs.customIcons[tab.id];
+        const lifted = drag?.from === i;
         return (
           <button
             key={tab.id}
+            ref={(el) => {
+              items.current[i] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={isActive}
@@ -164,11 +282,27 @@ export default function SourceRail({ active, onSelect, degraded }: SourceRailPro
             // the short label under the icon never has to carry it alone.
             title={warning ? `${tab.label}: ${warning}` : tab.label}
             aria-label={tab.label}
-            className={`rail-item rail-${tab.id}${isActive ? " rail-item-active" : ""}`}
-            onClick={() => onSelect(tab.id)}
+            className={`rail-item rail-${tab.id}${isActive ? " rail-item-active" : ""}${
+              lifted ? " rail-lifted" : ""
+            }${drag && !lifted ? " rail-making-room" : ""}${
+              lifted && drag?.settling ? " rail-settling" : ""
+            }`}
+            style={drag ? { transform: `translateY(${shift(i)}px)${lifted ? " scale(1.06)" : ""}` } : undefined}
+            onPointerDown={(e) => start(e, i)}
+            onKeyDown={(e) => nudge(e, i)}
+            onClick={() => {
+              if (dragged.current) return;
+              onSelect(tab.id);
+            }}
           >
             <span className="rail-icon">
-              <Icon />
+              {custom ? (
+                <img className="rail-custom" src={custom} alt="" draggable={false} />
+              ) : !BRAND.has(tab.id) && hasStyled(prefs.iconStyle, tab.id) ? (
+                <StyleGlyph style={prefs.iconStyle} name={tab.id} size={20} />
+              ) : (
+                <Icon />
+              )}
               {warning ? (
                 <span className="rail-warn" aria-hidden="true">
                   !

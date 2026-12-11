@@ -370,6 +370,99 @@ pub async fn tab_go<R: Runtime>(
     }
 }
 
+/// Media addresses the open page is using right now. Unlike the "find on
+/// page" scan, which fetches the address from outside with no login, this
+/// reads the live tab, so a page behind the user's own sign-in works the same
+/// as it does on screen.
+///
+/// Only addresses are read: no cookies, no page text, nothing leaves the tab
+/// but what the page itself loaded.
+#[tauri::command]
+pub async fn tab_scan<R: Runtime>(
+    app: AppHandle<R>,
+    id: String,
+) -> Result<Vec<crate::scan::Found>, String> {
+    let label = label(&id)?;
+    let webview = app.get_webview(&label).ok_or("That tab is closed.")?;
+    #[cfg(windows)]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        win::eval(&webview, CAPTURE_JS.to_string(), tx);
+        let raw = tokio::time::timeout(std::time::Duration::from_secs(10), rx)
+            .await
+            .map_err(|_| "The page didn't answer.".to_string())?
+            .map_err(|_| "The page didn't answer.".to_string())?;
+        let page: crate::scan::LivePage = serde_json::from_str(&raw)
+            .map_err(|_| "Couldn't read that page.".to_string())?;
+        Ok(crate::scan::from_live(page).await)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = webview;
+        Err("Scanning an open tab needs Windows.".into())
+    }
+}
+
+/// Pictures on the open page, read from the live document: what a sign-in
+/// unlocked or a script drew shows up here, unlike the "from an address" scan.
+/// Returns the page address (the saves need it as the referrer) and the list.
+#[tauri::command]
+pub async fn tab_images<R: Runtime>(
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(String, Vec<String>), String> {
+    let label = label(&id)?;
+    let webview = app.get_webview(&label).ok_or("That tab is closed.")?;
+    #[cfg(windows)]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        win::eval(
+            &webview,
+            "({page: location.href, html: document.documentElement.outerHTML})".to_string(),
+            tx,
+        );
+        let raw = tokio::time::timeout(std::time::Duration::from_secs(10), rx)
+            .await
+            .map_err(|_| "The page didn't answer.".to_string())?
+            .map_err(|_| "The page didn't answer.".to_string())?;
+        #[derive(serde::Deserialize)]
+        struct Doc {
+            page: String,
+            html: String,
+        }
+        let doc: Doc =
+            serde_json::from_str(&raw).map_err(|_| "Couldn't read that page.".to_string())?;
+        let list = crate::scan::images_in(&doc.html, &doc.page)?;
+        Ok((doc.page, list))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = webview;
+        Err("Reading an open tab needs Windows.".into())
+    }
+}
+
+/// Runs inside the page. Collects what it plays or embeds: media elements,
+/// every address the page fetched (that is where a player's playlist shows
+/// up), and addresses written into inline scripts. One level of same-site
+/// frames is read as well, since lesson players usually live in one.
+#[cfg(windows)]
+const CAPTURE_JS: &str = r#"(() => {
+  const media = new Set(), frames = new Set();
+  const add = (set, x) => { try { if (x && !/^(blob|data|javascript):/.test(x)) set.add(new URL(x, location.href).href); } catch (e) {} };
+  const grab = (doc, win) => {
+    doc.querySelectorAll('video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); });
+    doc.querySelectorAll('iframe').forEach(f => add(frames, f.src));
+    try { win.performance.getEntriesByType('resource').forEach(r => add(media, r.name)); } catch (e) {}
+    doc.querySelectorAll('script:not([src])').forEach(s => {
+      (s.textContent.match(/https?:\/\/[^"'\s\\<>]+\.(?:m3u8|mp4|mpd|webm|mp3|m4a)[^"'\s\\<>]*/g) || []).forEach(u => add(media, u));
+    });
+  };
+  grab(document, window);
+  document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) grab(f.contentDocument, f.contentWindow); } catch (e) {} });
+  return { page: location.href, title: document.title, media: [...media], frames: [...frames] };
+})()"#;
+
 /// Cookies and the cache of every site, the way "clear browsing data" does it
 /// in a browser. Sites keep their other storage, and so does the app: its own
 /// settings and history live in local storage, which this leaves alone. Done
@@ -438,6 +531,27 @@ mod win {
                 let done = ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(())));
                 let _ = profile.ClearBrowsingData(kinds, &done);
             }
+        });
+    }
+
+    /// Runs a script in the tab and hands back its JSON result.
+    pub fn eval<R: Runtime>(
+        webview: &Webview<R>,
+        script: String,
+        tx: tokio::sync::oneshot::Sender<String>,
+    ) {
+        let _ = webview.with_webview(move |platform| unsafe {
+            let Ok(core) = platform.controller().CoreWebView2() else {
+                return;
+            };
+            let tx = std::cell::RefCell::new(Some(tx));
+            let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, res| {
+                if let Some(tx) = tx.borrow_mut().take() {
+                    let _ = tx.send(res);
+                }
+                Ok(())
+            }));
+            let _ = core.ExecuteScript(&windows::core::HSTRING::from(script), &done);
         });
     }
 

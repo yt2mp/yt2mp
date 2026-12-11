@@ -11,6 +11,14 @@ that yt2mp starts as child processes.
 | QuickJS-ng | MIT | https://github.com/quickjs-ng/quickjs |
 | Python (Android app only, via youtubedl-android) | PSF License | https://www.python.org/ |
 
+The app also contains icons for its optional icon styles:
+
+| Icons | License | Source |
+|---|---|---|
+| Fluent UI System Color Icons, Fluent Emoji (Microsoft) | MIT | https://github.com/microsoft/fluentui-system-icons |
+| Breeze icons (KDE) | LGPL-3.0-or-later | https://github.com/KDE/breeze-icons |
+| Adwaita symbolic icons (GNOME) | CC-BY-SA-3.0 or LGPL-3.0 | https://gitlab.gnome.org/GNOME/adwaita-icon-theme |
+
 ## Where the binaries come from
 
 `scripts/fetch-binaries.mjs` downloads them at build time:

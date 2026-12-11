@@ -27,6 +27,8 @@ export interface Tab {
   live: boolean;
   /// Why the last address typed into it could not be opened.
   error: string | null;
+  /// Closing: the strip plays the tab's exit, then it is really gone.
+  closing?: boolean;
 }
 
 export interface Visit {
@@ -465,6 +467,13 @@ export function activate(id: string | null) {
 }
 
 export function closeTab(id: string) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab || tab.closing) return;
+  patch(id, { closing: true });
+  setTimeout(() => finishClose(id), 170);
+}
+
+function finishClose(id: string) {
   const at = state.tabs.findIndex((t) => t.id === id);
   if (at === -1) return;
   const tab = state.tabs[at];

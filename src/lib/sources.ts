@@ -39,6 +39,10 @@ export function tabForUrl(raw: string): TabId | null {
 
 export interface DownloadTarget {
   tab: TabId;
+  /// The browser tab the page is open in. Set where the address alone is not
+  /// enough, because the page may sit behind the user's own sign-in: the live
+  /// tab is then read instead of fetching the address from outside.
+  pageTab?: string;
   /// What to hand to the source's field. Usually the page address as it is;
   /// a YouTube video watched inside a playlist or a mix is sent as the video
   /// alone, because the video is what someone looking at it wants saved.

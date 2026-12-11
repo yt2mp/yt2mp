@@ -35,7 +35,9 @@ import {
 } from "@/components/BrandLogos";
 import AppLogo from "@/components/AppLogo";
 import { GlobeIcon } from "@/components/BrowserStrip";
-import { loadPrefs } from "@/lib/prefs";
+import { loadPrefs, usePrefs, type IconStyle } from "@/lib/prefs";
+import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
+import { useIconSet } from "@/lib/iconSet";
 
 const LOGOS: Partial<Record<TabId, () => React.ReactElement>> = {
   youtube: YouTubeLogo,
@@ -118,16 +120,20 @@ export default function BrowserView({ tab, onDownload }: Props) {
   const targetLabel = target ? (TABS.find((t) => t.id === target.tab)?.label ?? "Link") : "";
   const secure = tab.url.startsWith("https://");
   useBrowser();
+  const iconStyle = usePrefs().iconStyle;
+  useIconSet(iconStyle);
   const starrable = /^https?:\/\//i.test(tab.url);
   const starred = starrable && isPinned(tab.url);
 
   return (
     <div className="browser">
       <div className="browser-bar">
-        <ToolButton label="Back (Alt+Left)" disabled={!tab.canBack} onClick={() => go(tab.id, "back")}>
+        <ToolButton glyph="back" style={iconStyle} label="Back (Alt+Left)" disabled={!tab.canBack} onClick={() => go(tab.id, "back")}>
           <path d="M15 18l-6-6 6-6" />
         </ToolButton>
         <ToolButton
+          glyph="forward"
+          style={iconStyle}
           label="Forward (Alt+Right)"
           disabled={!tab.canForward}
           onClick={() => go(tab.id, "forward")}
@@ -135,11 +141,11 @@ export default function BrowserView({ tab, onDownload }: Props) {
           <path d="M9 18l6-6-6-6" />
         </ToolButton>
         {tab.loading && tab.live ? (
-          <ToolButton label="Stop" onClick={() => go(tab.id, "stop")}>
+          <ToolButton glyph="stop" style={iconStyle} label="Stop" onClick={() => go(tab.id, "stop")}>
             <path d="M6 6l12 12M18 6L6 18" />
           </ToolButton>
         ) : (
-          <ToolButton label="Reload (F5)" disabled={!tab.live} onClick={() => go(tab.id, "reload")}>
+          <ToolButton glyph="reload" style={iconStyle} label="Reload (F5)" disabled={!tab.live} onClick={() => go(tab.id, "reload")}>
             <path d="M20 12a8 8 0 1 1-2.34-5.66" />
             <path d="M20 4v5h-5" />
           </ToolButton>
@@ -228,10 +234,16 @@ export default function BrowserView({ tab, onDownload }: Props) {
                 ? `Download this with yt2mp (${targetLabel})`
                 : `Try this page in yt2mp's ${targetLabel} tab`
           }
-          onClick={() => target && onDownload(target)}
+          onClick={() => target && onDownload({ ...target, pageTab: tab.id })}
         >
           <span className="browser-dl-icon" aria-hidden="true">
-            {TargetLogo ? <TargetLogo /> : <DownloadIcon />}
+            {TargetLogo ? (
+              <TargetLogo />
+            ) : hasStyled(iconStyle, "download") ? (
+              <StyleGlyph style={iconStyle} name="download" size={15} />
+            ) : (
+              <DownloadIcon />
+            )}
           </span>
           Download
         </button>
@@ -518,16 +530,21 @@ function ago(at: number): string {
 }
 
 function ToolButton({
+  glyph,
+  style,
   label,
   disabled,
   onClick,
   children,
 }: {
+  glyph: string;
+  style: IconStyle;
   label: string;
   disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
+  const styled = hasStyled(style, glyph);
   return (
     <button
       type="button"
@@ -537,19 +554,23 @@ function ToolButton({
       disabled={disabled}
       onClick={onClick}
     >
-      <svg
-        viewBox="0 0 24 24"
-        width="17"
-        height="17"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        {children}
-      </svg>
+      {styled ? (
+        <StyleGlyph style={style} name={glyph} size={17} />
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          width="17"
+          height="17"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          {children}
+        </svg>
+      )}
     </button>
   );
 }

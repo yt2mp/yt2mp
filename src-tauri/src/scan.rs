@@ -353,6 +353,160 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
     probe_candidates(&candidates).await
 }
 
+
+/// What the open tab reported: see `tabs::CAPTURE_JS`.
+#[derive(serde::Deserialize)]
+pub struct LivePage {
+    title: String,
+    media: Vec<String>,
+    frames: Vec<String>,
+}
+
+/// Direct media addresses plus whatever yt-dlp recognises among the page's
+/// frames (Vimeo, YouTube and the like embedded in a lesson page).
+pub async fn from_live(page: LivePage) -> Vec<Found> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Found> = page
+        .media
+        .iter()
+        .filter(|u| is_direct_media(u) && seen.insert(u.split('?').next().unwrap_or(u).to_string()))
+        .map(|u| Found {
+            url: u.clone(),
+            title: clean_field(&page.title).unwrap_or_else(|| "Untitled".to_string()),
+            duration: 0.0,
+            uploader: String::new(),
+            site: u.split('/').nth(2).unwrap_or("").to_string(),
+            how: Origin::Embedded,
+        })
+        .collect();
+
+    let frames: Vec<String> = page.frames.into_iter().take(MAX_CANDIDATES).collect();
+    if !frames.is_empty() {
+        if let Ok(found) = probe_candidates(&frames).await {
+            out.extend(found.into_iter().filter(|f| seen.insert(f.url.clone())));
+        }
+    }
+    out
+}
+
+/// A playlist or a whole file, not one of the thousand pieces a player
+/// fetches while it plays.
+fn is_direct_media(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    [".m3u8", ".mpd", ".mp4", ".webm", ".mp3", ".m4a"]
+        .iter()
+        .any(|e| path.ends_with(e))
+}
+
+/// Every picture the page's HTML points at, in page order: `<img>` and
+/// `<source>` (including lazy-load attributes and the largest `srcset` entry),
+/// the social preview image, links straight to an image file, and CSS
+/// `url(...)` backgrounds.
+pub async fn images(page_url: &str) -> Result<Vec<String>, String> {
+    let html = fetch_page(page_url).await?;
+    images_in(&html, page_url)
+}
+
+/// The same, from HTML that is already in hand (an open tab's live page).
+pub fn images_in(html: &str, page_url: &str) -> Result<Vec<String>, String> {
+    let base = url_lite::Base::of(page_url)
+        .ok_or_else(|| "That doesn't look like a web address.".to_string())?;
+    Ok(harvest_images(html, &base))
+}
+
+fn harvest_images(html: &str, base: &url_lite::Base) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut push = |raw: &str, strict: bool| {
+        let Some(abs) = base.resolve(&decode_entities(raw)) else { return };
+        if (!strict || has_image_ext(&abs)) && !is_junk_image(&abs) && seen.insert(abs.clone()) {
+            out.push(abs);
+        }
+    };
+
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        let end = rest.find('>').unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let name = tag.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+        match name.to_ascii_lowercase().as_str() {
+            "img" | "source" => {
+                // A picture with a `srcset` is the same file in several sizes:
+                // take the widest (the last entry, by convention) and skip the
+                // smaller `src` that would list it a second time.
+                let wide = ["srcset", "data-srcset"].iter().find_map(|a| {
+                    let v = attr(tag, a)?;
+                    v.split(',').last()?.split_whitespace().next().map(str::to_string)
+                });
+                match wide {
+                    Some(w) => push(&w, false),
+                    None => {
+                        for a in ["src", "data-src", "data-original", "data-lazy-src"] {
+                            if let Some(v) = attr(tag, a) {
+                                push(&v, false);
+                            }
+                        }
+                    }
+                }
+            }
+            "meta" if tag.contains("image") => {
+                if let Some(v) = attr(tag, "content") {
+                    push(&v, false);
+                }
+            }
+            "a" => {
+                if let Some(v) = attr(tag, "href") {
+                    push(&v, true);
+                }
+            }
+            _ => {}
+        }
+        rest = &rest[end..];
+    }
+
+    let mut rest = html;
+    while let Some(at) = rest.find("url(") {
+        rest = &rest[at + 4..];
+        let end = rest.find(')').unwrap_or(0);
+        push(rest[..end].trim_matches(|c| c == '"' || c == '\'' || c == ' '), true);
+    }
+    out
+}
+
+/// The value of `name="..."` inside one tag.
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(i) = tag[from..].find(name) {
+        let at = from + i;
+        from = at + name.len();
+        let boundary = at == 0 || tag.as_bytes()[at - 1].is_ascii_whitespace();
+        let after = tag[from..].trim_start();
+        if boundary && after.starts_with('=') {
+            let v = after[1..].trim_start();
+            let q = v.chars().next()?;
+            if q == '"' || q == '\'' {
+                return v[1..].find(q).map(|e| v[1..1 + e].to_string());
+            }
+            return Some(v.split(|c: char| c.is_whitespace() || c == '>').next()?.to_string());
+        }
+    }
+    None
+}
+
+fn has_image_ext(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"]
+        .iter()
+        .any(|e| path.ends_with(e))
+}
+
+/// Icons and vectors: never what someone pasting a page wants.
+fn is_junk_image(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    path.ends_with(".svg") || path.ends_with(".ico") || path.starts_with("data:")
+}
+
 /// A cheap guess at whether a URL is worth keeping when the list has to be
 /// cut down.
 ///
@@ -535,6 +689,36 @@ pub fn merge(quick: Vec<Found>, deep: Vec<Found>) -> Vec<Found> {
 
 #[cfg(test)]
 mod tests {
+    use super::{harvest_images, is_direct_media, url_lite};
+
+    #[test]
+    fn finds_images_in_img_srcset_meta_and_css() {
+        let html = r#"<meta property="og:image" content="/og.jpg">
+            <img src="a.png" srcset="a-1x.png 1x, a-2x.png 2x"><img data-src='//cdn.x/b'>
+            <a href="/c.WEBP">c</a><a href="/page">p</a><img src="/logo.svg">
+            <div style="background:url('/d.jpg')"></div>"#;
+        let base = url_lite::Base::of("https://ex.com/dir/p.html").unwrap();
+        let got = harvest_images(html, &base);
+        assert_eq!(
+            got,
+            [
+                "https://ex.com/og.jpg",
+                "https://ex.com/dir/a-2x.png",
+                "https://cdn.x/b",
+                "https://ex.com/c.WEBP",
+                "https://ex.com/d.jpg",
+            ]
+        );
+    }
+
+    #[test]
+    fn live_scan_keeps_playlists_and_files_not_segments() {
+        assert!(is_direct_media("https://c.example/v/master.m3u8?token=a"));
+        assert!(is_direct_media("https://c.example/lesson.MP4"));
+        assert!(!is_direct_media("https://c.example/v/seg-12.ts"));
+        assert!(!is_direct_media("https://c.example/v/init.m4s"));
+    }
+
     use super::*;
 
     fn base() -> url_lite::Base {

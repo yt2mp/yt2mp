@@ -17,6 +17,8 @@ import {
   toolsStatus,
   updateYtdlp,
   checkYtdlp,
+  revealFile,
+  saveText,
 } from "@/lib/api";
 import { look, type Available } from "@/lib/updater";
 import { installUpdate as runInstall } from "@/lib/updateFlow";
@@ -24,10 +26,13 @@ import { reason, toast } from "@/lib/toast";
 import type { ThemePref } from "@/lib/theme";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GitHubLogo } from "@/components/BrandLogos";
-import { TABS } from "@/components/SourceRail";
+import { orderedTabs, TABS } from "@/components/SourceRail";
 import { clearHistory } from "@/lib/history";
 import { clearBrowsingData } from "@/lib/browser";
-import { loadPrefs, resetPrefs, savePrefs, type Prefs, type SearchEngine } from "@/lib/prefs";
+import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
+import { useIconSet } from "@/lib/iconSet";
+import { iconFromFile } from "@/lib/iconImage";
+import { exportPrefs, loadPrefs, parsePrefs, resetPrefs, savePrefs, type Prefs, type SearchEngine } from "@/lib/prefs";
 
 const REPO = "yt2mp/yt2mp";
 
@@ -292,6 +297,8 @@ export default function SettingsPanel({
   const [downloadDir, setDownloadDir] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  useIconSet(prefs.iconStyle);
+  const [backupNote, setBackupNote] = useState("");
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
@@ -568,7 +575,11 @@ export default function SettingsPanel({
                 className={`prefs-tab${page === p.id ? " prefs-tab-on" : ""}`}
                 onClick={() => setPage(p.id)}
               >
-                <Icon />
+                {hasStyled(prefs.iconStyle, `page-${p.id}`) ? (
+                  <StyleGlyph style={prefs.iconStyle} name={`page-${p.id}`} size={17} />
+                ) : (
+                  <Icon />
+                )}
                 {p.label}
               </button>
             );
@@ -617,6 +628,148 @@ export default function SettingsPanel({
                         {tab.short}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="prefs-field prefs-field-stack">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Icons</span>
+                    <span className="prefs-field-hint">
+                      The pictures in the left column, the settings and the title bar, in the
+                      look of your desktop. The logos of YouTube, Spotify and the other sites
+                      always stay as they are.
+                    </span>
+                  </div>
+                  <div className="chips">
+                    {(
+                      [
+                        ["brand", "Default"],
+                        ["fluent", "Windows (Fluent)"],
+                        ["kde", "KDE (Breeze)"],
+                        ["gnome", "GNOME (Adwaita)"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`chip${prefs.iconStyle === id ? " chip-on" : ""}`}
+                        onClick={() => setPref({ iconStyle: id })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="prefs-field prefs-field-stack">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Your own pictures</span>
+                    <span className="prefs-field-hint">
+                      Pick a picture for any entry. Drag the entries in the left column to
+                      put them in your order.
+                    </span>
+                  </div>
+                  <ul className="icon-picks">
+                    {orderedTabs(prefs.railOrder).map((tab) => (
+                      <li key={tab.id} className="icon-pick">
+                        <span className="icon-pick-img">
+                          {prefs.customIcons[tab.id] ? (
+                            <img src={prefs.customIcons[tab.id]} alt="" />
+                          ) : (
+                            <tab.icon />
+                          )}
+                        </span>
+                        <span className="icon-pick-name">{tab.label}</span>
+                        <label className="btn icon-pick-btn">
+                          Choose
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              try {
+                                const url = await iconFromFile(file);
+                                setPref({ customIcons: { ...prefs.customIcons, [tab.id]: url } });
+                              } catch {
+                                // Not a picture the webview can read: nothing changes.
+                              }
+                            }}
+                          />
+                        </label>
+                        {prefs.customIcons[tab.id] ? (
+                          <button
+                            type="button"
+                            className="btn icon-pick-btn"
+                            onClick={() => {
+                              const next = { ...prefs.customIcons };
+                              delete next[tab.id];
+                              setPref({ customIcons: next });
+                            }}
+                          >
+                            Reset
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={prefs.railOrder.length === 0}
+                    onClick={() => setPref({ railOrder: [] })}
+                  >
+                    Reset the order
+                  </button>
+                </div>
+
+                <div className="prefs-field prefs-field-stack">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Back up your look</span>
+                    <span className="prefs-field-hint">
+                      Saves the order, your pictures, the icon style and the other settings
+                      on this page into one file in your download folder. Loading it on
+                      another computer puts them back.
+                    </span>
+                  </div>
+                  <div className="icon-pick-row">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={async () => {
+                        try {
+                          const path = await saveText("yt2mp", "yt2mp-settings", exportPrefs());
+                          setBackupNote("Saved.");
+                          revealFile(path);
+                        } catch (err) {
+                          setBackupNote(typeof err === "string" ? err : "Couldn't save it.");
+                        }
+                      }}
+                    >
+                      Save a copy
+                    </button>
+                    <label className="btn">
+                      Load a copy
+                      <input
+                        type="file"
+                        accept=".txt,.json,text/plain,application/json"
+                        hidden
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          try {
+                            setPref(parsePrefs(await file.text()));
+                            setBackupNote("Loaded.");
+                          } catch {
+                            setBackupNote("That isn't a yt2mp settings file.");
+                          }
+                        }}
+                      />
+                    </label>
+                    {backupNote ? <span className="prefs-field-hint">{backupNote}</span> : null}
                   </div>
                 </div>
               </>

@@ -3,8 +3,19 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
-## Unreleased
+## 0.9.0 (2026-12-11)
 
+- Images tab: lists every picture on a page, or on an open browser tab as it looks while
+  signed in; click one to save it, pick several or save all, small and broken ones hidden.
+- Download in the browser now reads the open tab for videos on sites yt2mp does not know.
+- Quality card gets an "Advanced" section (closed by default): thumbnail, description, tags,
+  chapters, info sheet and subtitles, each saved on its own or all into one folder.
+- Tab strip redrawn as folder tabs, with open and close animations.
+- The left column can be put in your own order (drag, or Alt+Up / Alt+Down), each entry can
+  carry your own picture, and Settings can switch the icons to the Windows (Fluent), KDE
+  (Breeze) or GNOME (Adwaita) look. The sites' own logos never change.
+- Settings can save the look (order, pictures, icon style) to a file and load it back.
+- The stylesheet is split into one file per area.
 - Windows installer now also comes as an MSI (machine-wide install, asks for administrator
   rights); the regular installer still installs per user and is what the app updates with.
 - Android app released with the same version number as the desktop app (0.8.3).

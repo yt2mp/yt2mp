@@ -86,6 +86,12 @@
     "allow-tab-bounds",
     "allow-tab-navigate",
     "allow-tab-go",
+    "allow-scan-images",
+    "allow-save-image",
+    "allow-save-text",
+    "allow-save-subs",
+    "allow-tab-scan",
+    "allow-tab-images",
     "allow-clear-browsing-data"
   ]
 }

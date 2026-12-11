@@ -503,6 +503,164 @@ async fn scan_page_quick(url: String) -> Result<Vec<scan::Found>, String> {
     Ok(scan::quick(clean).await)
 }
 
+/// Every picture on a page, in page order. The page is fetched from outside
+/// like the other scans, so one behind a sign-in comes back empty.
+#[tauri::command]
+async fn scan_images(url: String) -> Result<Vec<String>, String> {
+    let clean = url.trim();
+    if platform::detect(clean).is_none() {
+        return Err("That doesn't look like a link. Paste a page address.".into());
+    }
+    scan::images(clean).await
+}
+
+/// A folder or file name from a title: no path characters, no trailing dots.
+fn safe_name(raw: &str) -> String {
+    let s: String = raw
+        .chars()
+        .map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c })
+        .take(90)
+        .collect();
+    s.trim().trim_end_matches('.').to_string()
+}
+
+/// Writes a text file (a description, a tag list) into a folder inside the
+/// download folder. The text comes from the page's own info, already on
+/// screen, so nothing is fetched.
+#[tauri::command]
+async fn save_text(app: AppHandle, folder: String, name: String, content: String) -> Result<String, String> {
+    let Some(root) = download_folder_or_ask(&app).await? else {
+        return Err("Save cancelled".into());
+    };
+    let (folder, name) = (safe_name(&folder), safe_name(&name));
+    if folder.is_empty() || name.is_empty() {
+        return Err("That name isn't usable.".into());
+    }
+    let dir = root.join(folder);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| "Couldn't make the folder.".to_string())?;
+    let path = unique_path(&dir.join(format!("{name}.txt")));
+    tokio::fs::write(&path, content)
+        .await
+        .map_err(|_| "Couldn't save the file.".to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Saves one subtitle track as an .srt next to the other extras.
+#[tauri::command]
+async fn save_subs(
+    app: AppHandle,
+    url: String,
+    folder: String,
+    lang: String,
+    auto: bool,
+) -> Result<String, String> {
+    let Some(root) = download_folder_or_ask(&app).await? else {
+        return Err("Save cancelled".into());
+    };
+    let platform = platform::detect(url.trim()).ok_or("That doesn't look like a link.")?;
+    let dir = root.join(safe_name(&folder));
+    let args = vec![
+        "--skip-download".into(),
+        if auto { "--write-auto-subs" } else { "--write-subs" }.into(),
+        "--sub-langs".into(),
+        lang,
+        "--convert-subs".into(),
+        "srt".into(),
+        "--windows-filenames".into(),
+        "--no-playlist".into(),
+        "-o".into(),
+        format!("{}/%(title).100B.%(ext)s", dir.to_string_lossy()),
+        url,
+    ];
+    ytdlp::run_ytdlp(args, platform).await?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// Saves one picture into a folder named after its site inside the download
+/// folder, and returns where it went. The page's address goes along as the
+/// referrer, because many sites refuse a picture requested without one.
+#[tauri::command]
+async fn save_image(
+    app: AppHandle,
+    url: String,
+    page: String,
+    folder: Option<String>,
+) -> Result<String, String> {
+    const MAX: usize = 80 * 1024 * 1024;
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "That isn't an image address.".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("That isn't an image address.".into());
+    }
+    let Some(root) = download_folder_or_ask(&app).await? else {
+        return Err("Save cancelled".into());
+    };
+
+    let resp = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(40))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+        .build()
+        .map_err(|_| "Couldn't start the download.".to_string())?
+        .get(parsed.clone())
+        .header(reqwest::header::REFERER, page)
+        .send()
+        .await
+        .map_err(|_| "Couldn't reach that image.".to_string())?;
+    if !resp.status().is_success() {
+        return Err("The site refused that image.".into());
+    }
+    let ext = match resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|t| t.split(';').next().unwrap_or("").trim().to_lowercase())
+        .as_deref()
+    {
+        Some("image/jpeg") => "jpg",
+        Some("image/png") => "png",
+        Some("image/webp") => "webp",
+        Some("image/gif") => "gif",
+        Some("image/avif") => "avif",
+        Some("image/bmp") => "bmp",
+        _ => return Err("That address isn't a picture.".into()),
+    };
+    let bytes = resp.bytes().await.map_err(|_| "The image didn't finish loading.".to_string())?;
+    if bytes.len() > MAX {
+        return Err("That image is too large.".into());
+    }
+
+    let stem: String = parsed
+        .path_segments()
+        .and_then(|s| s.last())
+        .map(|f| f.rsplit_once('.').map_or(f, |(s, _)| s))
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let stem = if stem.is_empty() { "image".to_string() } else { stem };
+    let site = match folder.as_deref().map(safe_name) {
+        Some(f) if !f.is_empty() => f,
+        _ => parsed
+            .host_str()
+            .unwrap_or("images")
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+            .collect(),
+    };
+
+    let dir = root.join(&site);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| "Couldn't make the folder.".to_string())?;
+    let path = unique_path(&dir.join(format!("{stem}.{ext}")));
+    tokio::fs::write(&path, &bytes)
+        .await
+        .map_err(|_| "Couldn't save the image.".to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// The deep pass. Returns the merged list, so the UI replaces its rows with
 /// this rather than having to combine two results itself.
 #[tauri::command]
@@ -1075,6 +1233,10 @@ pub fn run() {
             convert_file,
             scan_page_quick,
             scan_page_deep,
+            scan_images,
+            save_image,
+            save_text,
+            save_subs,
             save_a_copy,
             file_size,
             stop_download,
@@ -1101,6 +1263,8 @@ pub fn run() {
             tabs::tab_bounds,
             tabs::tab_navigate,
             tabs::tab_go,
+            tabs::tab_scan,
+            tabs::tab_images,
             tabs::clear_browsing_data
         ])
         .run(tauri::generate_context!())

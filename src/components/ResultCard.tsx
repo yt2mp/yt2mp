@@ -10,6 +10,7 @@ import {
 import { loadPrefs, savePrefs } from "@/lib/prefs";
 import type { ActiveDownload } from "@/App";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
+import AdvancedPanel from "@/components/AdvancedPanel";
 
 interface ResultCardProps {
   info: VideoInfo;
@@ -181,6 +182,8 @@ export default function ResultCard({ info, downloads, onDownload, onStop }: Resu
             })}
           </div>
         </div>
+
+        <AdvancedPanel info={info} />
       </div>
     </div>
   );

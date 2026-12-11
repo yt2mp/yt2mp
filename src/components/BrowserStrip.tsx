@@ -55,7 +55,7 @@ function StripTab({ tab, on }: { tab: Tab; on: boolean }) {
       role="tab"
       aria-selected={on}
       tabIndex={0}
-      className={`strip-tab${on ? " strip-on" : ""}`}
+      className={`strip-tab${on ? " strip-on" : ""}${tab.closing ? " strip-out" : ""}`}
       title={label}
       onClick={() => activate(tab.id)}
       onKeyDown={(e) => {
