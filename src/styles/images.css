@@ -1,0 +1,138 @@
+/* ---------- Images ----------
+   The picture grid: a click on a tile saves that picture. */
+
+.images {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.images-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.images-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.images-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.18s ease;
+}
+
+.images-tile:hover img {
+  transform: scale(1.04);
+}
+
+.images-badge {
+  position: absolute;
+  inset: auto 6px 6px auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.images-tile:hover .images-badge,
+.images-tile:focus-visible .images-badge,
+.images-saving .images-badge,
+.images-done .images-badge,
+.images-failed .images-badge {
+  opacity: 1;
+}
+
+.images-done {
+  border-color: var(--ok);
+}
+
+.images-failed {
+  border-color: var(--danger);
+}
+
+.images-grid > li {
+  position: relative;
+}
+
+.images-pick {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.images-grid > li:hover .images-pick,
+.images-pick:checked,
+.images-pick:focus-visible {
+  opacity: 1;
+}
+
+.images-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.images-filter input {
+  accent-color: var(--accent);
+}
+
+.images-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.images-tabs-label {
+  color: var(--text-2);
+  font-size: 0.82rem;
+}
+
+.images-tab {
+  max-width: 220px;
+  padding: 5px 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.images-tab:hover:not(:disabled) {
+  border-color: var(--accent);
+}

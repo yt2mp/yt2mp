@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+
+  /* Type. Inter for the interface, Plex Mono anywhere a number
+     needs to line up under another number. */
+  --sans: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* One accent for the whole app. It marks focus and the single
+     primary action, and nothing else. */
+  --accent: #2563eb;
+  --accent-press: #1d4ed8;
+  --on-accent: #ffffff;
+
+  /* Status. Deliberately desaturated — these appear next to text,
+     not as fields of colour. */
+  --danger: #d1343c;
+  --warn: #9a6410;
+  --warn-bg: #fdf5e6;
+  --ok: #1a7f52;
+
+  --radius-sm: 6px;
+  --radius: 7px;
+  --radius-lg: 11px;
+
+  /* The one colour in TikTok's and X's marks that has an official light
+     and dark form. Black on light grounds, white on dark. */
+  --logo-ink: #000000;
+}
+
+/* ---------- Light ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root,
+:root[data-theme="light"] {
+  /* Built on the logo's own cream (#F1EADB) and its edge (#D9CEB8)
+     rather than a neutral white, so the window and the mark in its
+     corner are the same material. Cards sit a shade lighter than the
+     ground; the ink is the logo's near-black. */
+  --bg: #f1eadb;
+  --chrome: #e8dfcb;
+  --surface: #f8f4ec;
+  --surface-2: #ece4d3;
+  --surface-3: #e2d8c3;
+  --border: #d9ceb8;
+  --border-strong: #c3b69c;
+  --text: #141217;
+  --text-2: #57504a;
+  --text-3: #877e71;
+  --shadow: 0 1px 2px rgba(40, 30, 15, 0.07), 0 8px 24px -12px rgba(40, 30, 15, 0.2);
+
+  /* The app's mark, light form: dark "2" on cream. */
+  --mark-ground: #f1eadb;
+  --mark-edge: #d9ceb8;
+  --mark-ink: #141217;
+}
+
+/* ---------- Dark ----------
+   The cream theme at night: a charcoal that leans brown rather than
+   blue-grey, and the logo's cream as the ink instead of white. A
+   neutral dark next to a warm light made them read as two apps, and
+   the cream-on-black mark sat on it like a sticker. */
+:root[data-theme="dark"] {
+  /* Native parts (scrollbars, pickers) follow the app's theme, not the
+     system's: a light scrollbar down a dark window was the result. */
+  color-scheme: dark;
+  --bg: #1a1714;
+  --chrome: #141210;
+  --surface: #24201c;
+  --surface-2: #2c2621;
+  --surface-3: #352e28;
+  --border: #332d27;
+  --border-strong: #463e36;
+  --text: #f1eadb;
+  --text-2: #a89f90;
+  --text-3: #8a8174;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+
+  --logo-ink: #ffffff;
+
+  /* The app's mark, dark form: cream "2" on near-black. */
+  --mark-ground: #141217;
+  --mark-edge: #2e2a33;
+  --mark-ink: #f1eadb;
+
+  --accent: #60a5fa;
+  --accent-press: #93c5fd;
+  /* Every dark-theme accent is a light tint, so filled controls take
+     dark ink. White on them measured under 3:1 on the pinks. */
+  --on-accent: #1a1714;
+  --danger: #ff6b70;
+  --warn: #e0a94a;
+  --warn-bg: #2a2213;
+  --ok: #4ac48a;
+}
+

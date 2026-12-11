@@ -1,0 +1,80 @@
+/* ---------- Advanced ----------
+   The result card's closed-by-default extras: metadata, tags, and the
+   rows that save them. */
+
+.adv {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.adv-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.adv-toggle:hover {
+  color: var(--text);
+}
+
+.adv-chevron {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.adv-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+.adv-meta {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.82rem;
+}
+
+.adv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-tags li {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.74rem;
+}
+
+.adv-desc {
+  max-height: 7.5em;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.adv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

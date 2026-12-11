@@ -1,0 +1,40 @@
+/* ---------- Shell ---------- */
+
+/* 820px rather than 680: at the 900px default window the narrower
+   column left a visible empty gutter down both sides while the
+   quality rows — the widest thing here, a label and a size pushed
+   apart — were cramped. The measure still caps so a maximised
+   window does not stretch a filename across a whole monitor. */
+.app-shell {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 22px 28px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Nothing fetched yet: pull the entry field to the optical centre of the
+   window rather than leaving it pinned to the top edge of a mostly empty
+   screen. Bottom-weighted padding puts it slightly above true centre,
+   which is where the eye expects it. */
+/* The content pane is already a flex child that fills the window, so
+   this only has to say "use all of it" — no viewport arithmetic. The
+   previous version subtracted a hard-coded chrome height, which was
+   wrong the moment the chrome changed and showed up as a scrollbar on
+   a window with nothing to scroll. */
+/* Sits above true centre, not below it. The shell's own top padding (22px)
+   is part of the flex box being centred, so an equal bottom value still
+   lands the block low; the bottom weight has to exceed the top padding by
+   the amount you want it lifted. ~140px puts the heading a little above
+   halfway, which is where the eye looks first on an otherwise empty screen.
+   `gap: 12px` because the entry column sets its own internal spacing; the
+   shell's 16px on top of that read as a seam. */
+.app-shell-empty {
+  flex: 1;
+  justify-content: center;
+  gap: 12px;
+  padding-bottom: 140px;
+}
+

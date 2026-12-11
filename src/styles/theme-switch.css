@@ -1,0 +1,49 @@
+/* ---------- Theme switch ----------
+   Three states, not two: "System" has to be reachable, otherwise
+   choosing once permanently opts out of the OS setting. */
+
+.theme-switch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.theme-opt {
+  padding: 6px 13px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 500;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.theme-opt:hover {
+  color: var(--text);
+}
+
+.theme-opt-on {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Inside the preferences dialog the switch sits in a row of controls that all
+   use the same border treatment, so it takes one too — otherwise it reads as
+   a borderless panel floating next to bordered buttons. */
+.prefs .theme-switch {
+  flex-shrink: 0;
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.prefs .theme-opt {
+  padding: 5px 12px;
+  font-size: 0.79rem;
+}
+

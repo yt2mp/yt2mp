@@ -1,0 +1,59 @@
+/* ---------- Probe results ---------- */
+
+.probe-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.probe-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.79rem;
+}
+
+.probe-mark {
+  flex-shrink: 0;
+  width: 13px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.probe-works {
+  color: var(--ok);
+}
+
+.probe-locked,
+.probe-signedinbutblocked {
+  color: var(--warn);
+}
+
+.probe-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.probe-note {
+  color: var(--text-2);
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .download-form {
+    flex-direction: column;
+  }
+  }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

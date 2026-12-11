@@ -1,0 +1,90 @@
+/* ---------- Notices ---------- */
+
+/* ---------- Notes ----------
+   A line about the form above it: a caveat before the attempt (info,
+   warn) or what went wrong with it (error). Tinted by tone, never
+   filled with it — the text stays the body colour so it reads as a
+   sentence, and only the icon carries the tone. */
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px 11px 13px;
+  border: 1px solid var(--note-edge, var(--border));
+  border-radius: var(--radius-lg);
+  background: var(--note-ground, var(--surface));
+  animation: note-in 0.18s ease-out;
+}
+
+.note-info {
+  --note-tone: var(--text-3);
+}
+
+.note-warn {
+  --note-tone: var(--warn);
+  --note-ground: color-mix(in srgb, var(--warn) 7%, var(--surface));
+  --note-edge: color-mix(in srgb, var(--warn) 28%, var(--border));
+}
+
+.note-error {
+  --note-tone: var(--danger);
+  --note-ground: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  --note-edge: color-mix(in srgb, var(--danger) 26%, var(--border));
+}
+
+.note-icon {
+  display: grid;
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--note-tone);
+}
+
+.note-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+.note-title {
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.note-body {
+  color: var(--text-2);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.note-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: -2px -3px 0 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.note-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+@keyframes note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+

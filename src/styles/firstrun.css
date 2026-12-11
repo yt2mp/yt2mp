@@ -1,0 +1,68 @@
+/* ---------- First run ----------
+   Replaces the main UI while the external tools download. There is genuinely
+   nothing to do until they arrive, so this occupies the window rather than
+   floating over a UI that would not work if touched. */
+
+.firstrun {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+}
+
+.firstrun-card {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.firstrun-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.firstrun-text {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.firstrun-dim {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+.firstrun-error {
+  color: var(--danger);
+  font-size: 0.86rem;
+}
+
+.firstrun-track {
+  height: 5px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.firstrun-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.firstrun-status {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.firstrun-stage {
+  color: var(--text-3);
+}
+

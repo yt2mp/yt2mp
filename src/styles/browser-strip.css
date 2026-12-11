@@ -1,0 +1,300 @@
+/* ---------- Browser ----------
+   The tab strip in the title bar, and under it, while a page is in
+   front, a toolbar and the page area a native webview is laid over.
+   Nothing here can draw over a page: the webview is a separate
+   window-level surface, so whatever needs the page's space (the
+   suggestions) asks it to step aside instead. */
+
+.body-away {
+  display: none;
+}
+
+.chrome-drag-min {
+  flex: 0 0 28px;
+}
+
+/* The strip takes the bar's free width and is itself a drag handle
+   between and after the tabs, so the window can still be moved with
+   a row of tabs open. (Sized by the bar, not by its tabs: the tabs are
+   size containers, which have no width of their own to offer.) */
+.strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 0 4px 0 12px;
+  /* Clipped sideways only: the tab in front reaches 1px below the bar. */
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.strip-app,
+.strip-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.strip-app {
+  /* Sits on the bar's floor like the tabs beside it, so going from one to
+     the other moves nothing but the shape. */
+  align-self: flex-end;
+  margin-bottom: 3px;
+  flex-shrink: 0;
+  gap: 7px;
+  padding: 0 11px 0 8px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.strip-app svg {
+  flex-shrink: 0;
+}
+
+.strip-tab {
+  flex: 0 1 220px;
+  min-width: 40px;
+  height: 28px;
+  margin-bottom: 3px;
+  gap: 7px;
+  padding: 0 5px 0 9px;
+  font-size: 0.8rem;
+  cursor: default;
+  user-select: none;
+  container-type: inline-size;
+}
+
+.strip-app:hover:not(.strip-on),
+.strip-tab:hover:not(.strip-on) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.strip-on {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* The tab in front is drawn like a folder tab: rounded on top, and its
+   bottom corners flare outward in small concave curves, so it grows out of
+   the surface under it. The curves are pseudo-elements filled with the tab's
+   own colour and cut by a radial gradient (CSS cannot curve a corner
+   inward). The tab reaches 1px past the bar to cover the title bar's rule,
+   so nothing separates it from what it flows into.
+
+   A page's tab flows into the toolbar and is curved on both sides. The
+   app's own tab sits at the window's left edge, flush with the rail, so it
+   is straight there and curved only on its right. */
+.strip-tab.strip-on,
+.strip-app.strip-on {
+  --foot: 9px;
+  align-self: flex-end;
+  height: 36px;
+  margin-bottom: -1px;
+  border-color: transparent;
+  z-index: 1;
+}
+
+.strip-tab.strip-on {
+  --tab-fill: var(--surface);
+  background: var(--tab-fill);
+  border-radius: var(--foot) var(--foot) 0 0;
+}
+
+.strip-app.strip-on {
+  --tab-fill: var(--bg);
+  background: var(--tab-fill);
+  border-radius: 0 var(--foot) 0 0;
+}
+
+.strip-tab.strip-on::before,
+.strip-tab.strip-on::after,
+.strip-app.strip-on::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: var(--foot);
+  height: var(--foot);
+  pointer-events: none;
+}
+
+.strip-tab.strip-on::before {
+  left: calc(var(--foot) * -1);
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--foot) - 0.5px),
+    var(--tab-fill) var(--foot)
+  );
+}
+
+.strip-tab.strip-on::after,
+.strip-app.strip-on::after {
+  right: calc(var(--foot) * -1);
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--foot) - 0.5px),
+    var(--tab-fill) var(--foot)
+  );
+}
+
+.strip-tab:focus-visible,
+.strip-app:focus-visible {
+  outline: 2px solid var(--browser-accent);
+  outline-offset: -2px;
+}
+
+.strip-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.strip-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.strip-spin {
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid var(--border-strong);
+  border-top-color: var(--browser-accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.strip-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.1s ease, background 0.1s ease;
+}
+
+.strip-tab:hover .strip-close,
+.strip-on .strip-close,
+.strip-close:focus-visible {
+  opacity: 1;
+}
+
+.strip-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* Squeezed tabs keep what identifies them: the icon, and on the tab in
+   front, the way to close it. */
+@container (max-width: 72px) {
+  .strip-title {
+    display: none;
+  }
+  .strip-tab:not(.strip-on) .strip-close {
+    display: none;
+  }
+}
+
+.strip-new {
+  align-self: center;
+  position: relative;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.strip-new:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.strip-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--browser-accent);
+  box-shadow: 0 0 0 2px var(--chrome);
+}
+
+
+/* A tab opens by growing out of nothing and closes by folding back. */
+.strip-tab {
+  animation: strip-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.strip-tab.strip-out {
+  animation: strip-away 0.17s ease-in both;
+  pointer-events: none;
+}
+
+@keyframes strip-in {
+  from {
+    max-width: 0;
+    min-width: 0;
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  to {
+    max-width: 220px;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes strip-away {
+  from {
+    max-width: 220px;
+    opacity: 1;
+  }
+  to {
+    max-width: 0;
+    min-width: 0;
+    padding: 0;
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip-tab,
+  .strip-tab.strip-out {
+    animation-duration: 0.01s;
+  }
+}

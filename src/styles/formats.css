@@ -1,0 +1,138 @@
+/* ---------- Formats ----------
+   The signature. This is a file listing, not a row of buttons:
+   one option per line, label left, exact size right in tabular
+   figures, so the sizes form a column you can compare down. */
+
+.format-section {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+}
+
+.format-group-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  padding: 14px 0 6px;
+}
+
+/* "Video" with the codec switch at the far end of the same line. */
+.format-group-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.seg-small .seg-btn {
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.codec-hint {
+  margin: 0 0 6px;
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+
+/* The row itself is the target — a full-width hit area reads as a
+   list you pick from, which is what it is. */
+.format-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 10px;
+  margin: 0 -10px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.format-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.format-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.format-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+  letter-spacing: -0.005em;
+}
+
+/* MP3 is the most-used action, so it is the one filled control in
+   the window. Everything else is a quiet row. */
+.format-btn-audio {
+  flex: 0 0 auto;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.format-btn-audio:hover:not(:disabled) {
+  background: var(--accent-press);
+}
+
+.dl-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dl-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.18s ease;
+}
+
+.dl-status {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.76rem;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.dl-status-error {
+  color: var(--danger);
+  font-family: var(--sans);
+}
+
+.dl-ctrl-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.dl-ctrl-btn:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.dl-ctrl-btn-stop:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+

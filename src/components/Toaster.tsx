@@ -10,7 +10,7 @@ const LIFETIME: Record<Tone, number> = {
   error: 8000,
 };
 
-/// Length of the exit animation in styles.css (.toast-out).
+/// Length of the exit animation in styles/toasts.css (.toast-out).
 const EXIT_MS = 160;
 
 export default function Toaster() {

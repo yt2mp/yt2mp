@@ -1,0 +1,166 @@
+/* ---------- Source rail ----------
+   A vertical strip of sources down the left edge, replacing the
+   horizontal tab row that used to sit under the title bar.
+
+   The tabs were moved for one concrete reason: seven of them at a
+   readable size need a full row, and that row cost 42px of height
+   on every screen. At 1080p nobody notices; on a 1366x768 laptop
+   the app has roughly 700px of usable height and every one of them
+   is worth more than the horizontal space the rail takes, which
+   the content column was never using anyway. */
+
+.rail {
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 66px;
+  padding: 6px 0;
+  gap: 2px;
+  background: var(--chrome);
+  border-right: 1px solid var(--border);
+  /* A short window scrolls the rail rather than squashing the items
+     into unreadable slivers. */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.rail::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin: 0 6px;
+  padding: 8px 2px 6px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-3);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.rail-item:hover:not(.rail-item-active) {
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+
+.rail-item:active .rail-icon {
+  transform: scale(0.92);
+}
+
+/* The active source: a tile washed in the site's colour, a bar on the
+   window edge beside it, and the name in full-strength text. The logo
+   itself is never tinted — it is the site's, in the site's colours. */
+.rail-item-active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.rail-item-active::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.rail-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  transition: transform 0.12s ease;
+}
+
+/* Every mark fits the same 17px box, so a square logo (Instagram,
+   Twitch) and a wide one (YouTube) carry the same weight in the column.
+   YouTube's is wider than tall and gets the extra width it needs to
+   read at the same height; X's is all thin strokes and optically larger,
+   so it sits a step smaller. */
+.rail-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.rail-youtube .rail-icon svg {
+  width: 21px;
+}
+
+.rail-twitter .rail-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.rail-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sits on the mark itself: a source that is currently broken should
+   carry the warning where the eye already is. */
+.rail-warn {
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  display: grid;
+  place-items: center;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--warn);
+  color: var(--warn-bg);
+  font-size: 0.6rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+
+/* The user's own picture, in the same box as a logo. */
+.rail-icon .rail-custom {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+/* Dragging to reorder, the way a phone's home screen does it: the lifted
+   entry rides the pointer above the rest, and the others slide aside with a
+   little spring to open its slot. */
+.rail-lifted {
+  z-index: 2;
+  background: var(--surface-2);
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.45);
+  cursor: grabbing;
+  transition: box-shadow 0.15s ease;
+}
+
+.rail-lifted.rail-settling {
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s ease;
+}
+
+.rail-making-room {
+  transition: transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-making-room,
+  .rail-lifted.rail-settling {
+    transition-duration: 0.01s;
+  }
+}

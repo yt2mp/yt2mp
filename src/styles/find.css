@@ -1,0 +1,127 @@
+/* ---------- Find on page ----------
+   Same frame as the converter and the history list. A third way of drawing
+   a list of rows in one window would be a third thing to keep in step, and
+   these rows answer the same shape of question: what is it, and what is
+   happening to it. */
+
+.scan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scan-form {
+  display: flex;
+  gap: 8px;
+}
+
+.scan-lead,
+.scan-wait-sub {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* The waiting block carries the weight of this screen: the deep pass runs
+   long enough that an unexplained spinner reads as a hang. Centred and
+   given room so it is clearly the state of the page, not a footnote. */
+.scan-wait,
+.scan-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 32px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.scan-wait-title {
+  font-size: 0.95rem;
+  font-weight: 560;
+  color: var(--text);
+  margin: 0;
+}
+
+.scan-wait-sub,
+.scan-empty .scan-wait-sub {
+  max-width: 42ch;
+}
+
+.scan-empty .submit-btn {
+  margin-top: 6px;
+}
+
+.scan-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scan-count {
+  font-size: 0.85rem;
+  color: var(--text-2);
+  margin-right: auto;
+}
+
+/* One switch for the whole list: the point of scanning a page is to take
+   several things off it, so audio-or-video is chosen once. */
+.scan-format {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.scan-format-btn {
+  background: none;
+  border: none;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  color: var(--text-2);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.scan-format-btn.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 550;
+}
+
+.scan-deeper-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  color: var(--text-2);
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.scan-deeper-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.scan-deeper-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The finds sit in one card, the same rows as the result card's
+   qualities; the padding leaves room for a row's hover inset. */
+.scan-list {
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+/* Narrow windows: the result's buttons drop under the file name
+   rather than squeezing both into nothing. */
+
+

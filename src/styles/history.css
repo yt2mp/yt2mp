@@ -1,0 +1,150 @@
+/* ---------- History ---------- */
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.history-head h3 {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.history-clear {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-size: 0.79rem;
+  transition: color 0.14s ease;
+}
+
+.history-clear:hover {
+  color: var(--danger);
+}
+
+/* An empty screen is an invitation to act, not a mood. */
+.history-empty {
+  padding: 22px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 0.85rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.history-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.history-item {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+  transition: background 0.12s ease;
+}
+
+.history-item:first-child {
+  border-top: none;
+}
+
+.history-item:hover {
+  background: var(--surface-2);
+}
+
+.history-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+}
+
+.history-thumb {
+  flex-shrink: 0;
+  width: 56px;
+  height: 34px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface-3);
+}
+
+.history-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.history-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.history-title {
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.history-sub {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+
+.history-badge {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.history-platform {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.history-remove {
+  flex-shrink: 0;
+  width: 34px;
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-size: 0.9rem;
+  transition: color 0.14s ease;
+}
+
+.history-remove:hover {
+  color: var(--danger);
+}
+

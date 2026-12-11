@@ -1,0 +1,98 @@
+/* ---------- Window ---------- */
+
+/* Fixed to the viewport rather than growing with content: the rail
+   and the content pane each scroll on their own below, so the
+   window itself never gets a scrollbar and the title bar cannot be
+   scrolled off the top. */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  /* Undecorated window: without this the app has no edge at all
+     against a dark desktop. */
+  border: 1px solid var(--border);
+}
+
+/* ---------- Chrome ---------- */
+
+/* One row now. The source picker moved to a rail down the left
+   edge, so the title bar keeps the full width to itself and the
+   window gets back the 42px the tab row used to take. */
+.chrome {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 40px, not the old 32px. This is the only place the window can be
+   dragged from, and a 32px strip with three buttons in it left
+   very little to actually grab. */
+.chrome-bar {
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+}
+
+/* Full height, so the name inside can centre against the bar. Without this the
+   drag region collapses to its content and the wordmark sits ~12px above the
+   window buttons it shares the row with — the one thing on that row that did
+   not line up. */
+.chrome-drag {
+  flex: 1;
+  min-width: 24px;
+  display: flex;
+  align-items: center;
+}
+
+/* The app's name sits in the title bar, which is otherwise dead
+   space, and gives the drag region something to be.
+   Set at the same size as the tab labels rather than smaller: a
+   shrunken grey wordmark in the corner reads as a leftover, not
+   as the app's name.
+
+   Left edge aligned to the rail's own optical left rather than set at an
+   arbitrary padding. The name is wider than the 66px rail, so centring it
+   in that column pushed it flush against the window frame; instead it
+   starts where the rail's content starts and is simply allowed to run past
+   the border into the drag area. */
+.chrome-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chrome-title svg {
+  flex-shrink: 0;
+}
+
+.chrome-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.chrome-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.chrome-btn-on {
+  color: var(--text);
+}
+

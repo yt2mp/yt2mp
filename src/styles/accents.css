@@ -1,0 +1,45 @@
+/* ---------- Per-tab accent ----------
+   The only thing a tab changes. Two values per site: the accent
+   itself and its pressed state. Everything structural — bg,
+   surface, border, text — is shared, so switching tabs tints the
+   controls without repainting the room.
+
+   Light and dark get different values because a colour that reads
+   as "brand" on white turns fluorescent on charcoal. */
+
+.page-youtube { --accent: #d70029; --accent-press: #b30022; }
+.page-tiktok { --accent: #00868a; --accent-press: #026e71; }
+.page-instagram { --accent: #c62d78; --accent-press: #a72463; }
+.page-twitter { --accent: #38424e; --accent-press: #232c36; }
+.page-twitch { --accent: #7b3fe4; --accent-press: #6832c4; }
+/* Spotify's own button: its green with black text, in both themes. */
+.page-spotify { --accent: #1ed760; --accent-press: #1db954; --on-accent: #000000; }
+.page-other { --accent: #2563eb; --accent-press: #1d4ed8; }
+/* Fuchsia: no site in the rail uses it, and it stays clear of
+   Twitch's violet two rows up. */
+.page-ai { --accent: #c026d3; --accent-press: #a21caf; }
+/* A green, because it is the only tab that is not a site and has no brand to
+   borrow from — and it keeps its distance from the blue "Any link" beside it.
+   A step deeper than its rail tile (#16a34a) so white text on it holds up. */
+.page-convert { --accent: #15803d; --accent-press: #166534; }
+/* Petrol blue for the page search: leaves orange to the logo's arrow, and is
+   far enough in lightness from the converter's green to tell apart. Deeper
+   than its tile (#0891b2) for the same reason as the green. */
+.page-scan { --accent: #0e7490; --accent-press: #155e75; }
+.page-images { --accent: #be185d; --accent-press: #9d174d; }
+/* Amber: the only warm tone left in the rail, and it reads as "the past". */
+.page-history { --accent: #b45309; --accent-press: #92400e; }
+
+:root[data-theme="dark"] .page-youtube { --accent: #ff4d67; --accent-press: #ff7186; }
+:root[data-theme="dark"] .page-tiktok { --accent: #25dbd3; --accent-press: #5ae7e1; }
+:root[data-theme="dark"] .page-instagram { --accent: #ff5fa2; --accent-press: #ff85b8; }
+:root[data-theme="dark"] .page-twitter { --accent: #9fb0c4; --accent-press: #bccadb; }
+:root[data-theme="dark"] .page-twitch { --accent: #a87bff; --accent-press: #bd9bff; }
+:root[data-theme="dark"] .page-spotify { --accent: #1ed760; --accent-press: #3be477; --on-accent: #000000; }
+:root[data-theme="dark"] .page-other { --accent: #60a5fa; --accent-press: #93c5fd; }
+:root[data-theme="dark"] .page-ai { --accent: #e879f9; --accent-press: #f0abfc; }
+:root[data-theme="dark"] .page-convert { --accent: #4ade80; --accent-press: #86efac; }
+:root[data-theme="dark"] .page-scan { --accent: #22d3ee; --accent-press: #67e8f9; }
+:root[data-theme="dark"] .page-images { --accent: #f472b6; --accent-press: #f9a8d4; }
+:root[data-theme="dark"] .page-history { --accent: #fbbf24; --accent-press: #fcd34d; }
+

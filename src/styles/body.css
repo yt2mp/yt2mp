@@ -1,0 +1,17 @@
+/* ---------- Body ----------
+   Rail and content side by side, filling what is left under the
+   title bar. */
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.body-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}

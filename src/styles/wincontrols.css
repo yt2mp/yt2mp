@@ -1,0 +1,30 @@
+/* ---------- Window controls ---------- */
+
+.wincontrols {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.wc-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.wc-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* The one window control that can lose work keeps the red
+   convention. */
+.wc-close:hover {
+  background: #e11d2e;
+  color: #fff;
+}
+

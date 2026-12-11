@@ -1,0 +1,62 @@
+/* ---------- Suggestions ---------- */
+
+.suggest {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  list-style: none;
+}
+
+.suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  cursor: default;
+}
+
+.suggest-on {
+  background: var(--surface-2);
+}
+
+.suggest-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+.suggest-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.suggest-main {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.suggest-dim {
+  color: var(--text-3);
+}
+
+.suggest-url {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+

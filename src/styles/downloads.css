@@ -1,0 +1,334 @@
+/* ---------- Download rows ----------
+   One row per downloadable thing, the same on every screen. The row
+   is the button; the glyph on its right edge says what a click does.
+   Everything that can be compared — sizes, bytes, speed — is set in
+   tabular mono so it lines up down the list. */
+
+.dllist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dlrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 50px;
+  padding: 8px 10px 8px 12px;
+  margin: 0 -12px;
+  border-radius: 10px;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+/* The hit area covers the whole row and sits under the content, so a
+   click anywhere lands on it. Real buttons inside the row (cancel,
+   details) sit above it and keep their own clicks. */
+.dlrow-hit {
+  position: absolute;
+  inset: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+}
+
+.dlrow-hit:disabled {
+  cursor: default;
+}
+
+.dlrow-hit:focus-visible {
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+
+.dlrow-main,
+.dlrow-side {
+  position: relative;
+  pointer-events: none;
+}
+
+.dlrow-main button,
+.dlrow-side button {
+  pointer-events: auto;
+}
+
+.dlrow-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dlrow-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dlrow-label {
+  min-width: 3.4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.dlrow-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.dlrow-note,
+.dlrow-sub {
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
+.dlrow-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlrow-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.dlrow-size {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dlrow-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease,
+    transform 0.12s ease;
+}
+
+.dlrow-arrow {
+  transition: transform 0.12s ease;
+}
+
+/* Hover: the row lifts out of the list and its action takes the
+   accent, so the target is unmistakable before the click. */
+.dlrow:has(.dlrow-hit:hover:not(:disabled)) {
+  background: var(--surface-2);
+}
+
+.dlrow:has(.dlrow-hit:hover:not(:disabled)) .dlrow-go {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Press: the row gives a little and the arrow drops, the way a key
+   travels. Small enough to feel, never enough to look like motion. */
+.dlrow:has(.dlrow-hit:active:not(:disabled)) {
+  background: var(--surface-3);
+  transform: scale(0.994);
+}
+
+.dlrow:has(.dlrow-hit:active:not(:disabled)) .dlrow-go {
+  transform: scale(0.9);
+}
+
+.dlrow:has(.dlrow-hit:active:not(:disabled)) .dlrow-arrow {
+  transform: translateY(1.5px);
+}
+
+.dlrow:has(.dlrow-hit:disabled) .dlrow-go {
+  opacity: 0.45;
+}
+
+/* Running: washed in the tab's colour, and it arrives with a short
+   settle so the click visibly took. */
+.dlrow-running {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  animation: dlrow-start 0.4s ease-out;
+}
+
+@keyframes dlrow-start {
+  from {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+}
+
+.dlrow-cancel {
+  cursor: pointer;
+}
+
+.dlrow-cancel:hover {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.dlrow-cancel:active {
+  transform: scale(0.9);
+}
+
+.dlrow-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dlrow-track {
+  position: relative;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dlrow-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+/* Nothing to measure yet: a segment runs across instead of a bar
+   parked at zero, which is indistinguishable from stuck. */
+.dlrow-track.is-waiting .dlrow-fill {
+  width: 28% !important;
+  animation: dlrow-wait 1.3s ease-in-out infinite;
+}
+
+@keyframes dlrow-wait {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(360%);
+  }
+}
+
+.dlrow-meta {
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlrow-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.dlrow-error svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.dlrow-error-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlrow-error.is-open .dlrow-error-text {
+  white-space: normal;
+}
+
+.dlrow-link {
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.78rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+}
+
+.dlrow-link:hover {
+  color: var(--text);
+}
+
+.dlrow-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.dlrow:has(.dlrow-hit:hover:not(:disabled)) .dlrow-retry {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.dlrow:has(.dlrow-hit:active:not(:disabled)) .dlrow-retry {
+  transform: scale(0.95);
+}
+
+.dlrow-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dlrow,
+  .dlrow-icon,
+  .dlrow-arrow,
+  .dlrow-fill {
+    transition: none;
+  }
+  .dlrow-running,
+  .dlrow-track.is-waiting .dlrow-fill {
+    animation: none;
+  }
+}
+
+.convert-progress {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 120px;
+}
+
