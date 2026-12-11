@@ -44,6 +44,11 @@ const FFMPEG_LINUX_URL =
 
 const FFMPEG_WINDOWS_URL =
   "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+// Same layout (bin/ffmpeg.exe), same GPL; used when gyan.dev is down, which is
+// what blocked the 0.9.0 release for a while.
+const FFMPEG_WINDOWS_FALLBACK_URL =
+  "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/" +
+  "ffmpeg-n8.1-latest-win64-gpl-8.1.zip";
 
 // Every URL this script can fetch, both platforms', regardless of which one it
 // is running on. CI checks these still resolve (`--print-urls`), and that only
@@ -56,6 +61,7 @@ const ALL_URLS = [
   `https://github.com/quickjs-ng/quickjs/releases/download/${QUICKJS_VERSION}/qjs-windows-x86_64.exe`,
   `https://github.com/quickjs-ng/quickjs/releases/download/${QUICKJS_VERSION}/qjs-linux-x86_64`,
   FFMPEG_WINDOWS_URL,
+  FFMPEG_WINDOWS_FALLBACK_URL,
   FFMPEG_LINUX_URL,
 ];
 
@@ -115,11 +121,16 @@ async function fetchFfmpeg() {
   }
 
   const tmp = path.join(OUT_DIR, IS_WINDOWS ? "_ffmpeg.zip" : "_ffmpeg.tar.xz");
-  const url = IS_WINDOWS ? FFMPEG_WINDOWS_URL : FFMPEG_LINUX_URL;
+  const urls = IS_WINDOWS ? [FFMPEG_WINDOWS_URL, FFMPEG_WINDOWS_FALLBACK_URL] : [FFMPEG_LINUX_URL];
 
   console.log(`  ${exe("ffmpeg")} — downloading (this one is large)…`);
-  const res = await fetch(url, { redirect: "follow" });
-  if (!res.ok) throw new Error(`ffmpeg → HTTP ${res.status}`);
+  let res;
+  for (const url of urls) {
+    res = await fetch(url, { redirect: "follow" }).catch(() => null);
+    if (res?.ok) break;
+    console.log(`  ${exe("ffmpeg")} — ${url} → ${res ? `HTTP ${res.status}` : "no answer"}`);
+  }
+  if (!res?.ok) throw new Error(`ffmpeg → HTTP ${res?.status ?? "none"}`);
   await new Promise((resolve, reject) => {
     const file = createWriteStream(tmp);
     res.body.pipeTo(new WritableStream({

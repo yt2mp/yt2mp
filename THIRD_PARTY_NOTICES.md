@@ -24,7 +24,8 @@ The app also contains icons for its optional icon styles:
 `scripts/fetch-binaries.mjs` downloads them at build time:
 
 - **Windows FFmpeg:** the "release essentials" build from https://www.gyan.dev/ffmpeg/builds/
-  (its page links the matching FFmpeg source).
+  (its page links the matching FFmpeg source). When that site is down at build time, the
+  Windows GPL build from https://github.com/BtbN/FFmpeg-Builds is used instead.
 - **Linux FFmpeg:** the GPL build from https://github.com/BtbN/FFmpeg-Builds
   (build scripts and the FFmpeg source revision are in that repository).
 - **yt-dlp:** the official release binaries from https://github.com/yt-dlp/yt-dlp/releases.
