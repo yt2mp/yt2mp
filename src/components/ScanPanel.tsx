@@ -4,6 +4,7 @@ import {
   onDownloadProgress,
   scanPageDeep,
   scanPageQuick,
+  scanRendered,
   scanTab,
   startDownload,
   stopDownload,
@@ -11,6 +12,7 @@ import {
   type Found,
   type DownloadProgress,
 } from "@/lib/api";
+import { getBrowser } from "@/lib/browser";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
 import ErrorNote from "@/components/ErrorNote";
 
@@ -18,31 +20,28 @@ import ErrorNote from "@/components/ErrorNote";
 ///
 /// Every other tab starts from a link that *is* the thing you want. This one
 /// starts from a link that merely contains things you want — an article with
-/// embeds, a course page, a listing.
+/// embeds, a course page, a listing, a site with its own player.
 ///
-/// Two passes, and the user is told which is running, because they cost very
-/// different amounts of time:
+/// One search runs every technique at once, and rows appear as each one
+/// answers:
 ///
-///   quick — hands the page to the extractor as-is. Seconds. Finds an
-///           embedded player when there is an obvious one, which on most
-///           pages means it finds nothing at all. That is normal, not a
-///           failure, and the screen says so rather than showing an error.
+///   player  — hands the page to the extractor as-is (an embedded player on a
+///             site it knows). Seconds.
+///   links   — fetches the page, takes every link, declared embed and media
+///             address in it, and asks the extractor which links it knows.
+///   browser — opens the page out of sight, lets its scripts run and presses
+///             play, then reads its network traffic, the rendered page, its
+///             frames and links. Finds players built with JavaScript.
+///   tab     — from the browser's Download button: the open tab as the user
+///             sees it, sign-in included.
 ///
-///   deep  — fetches the page, pulls out every link, and asks the extractor
-///           which ones it recognises. Slower, so it is never run without
-///           being asked for.
-///
-/// The waiting copy is the part that matters most here. A scan that says
-/// "Loading…" for forty seconds is indistinguishable from one that has hung,
-/// and this one legitimately takes that long — so each stage says what it is
-/// doing and roughly how long that lasts.
+/// The waiting copy names what is still running, because the slowest pass
+/// can legitimately take a minute and silence reads as a hang.
 
 type Phase =
   | { at: "idle" }
-  | { at: "quick" }
-  | { at: "deep" }
-  | { at: "results"; deepDone: boolean }
-  | { at: "empty"; deepDone: boolean }
+  | { at: "searching"; left: string[] }
+  | { at: "done" }
   | { at: "error"; message: string };
 
 /// One result, plus whatever has happened to it since.
@@ -101,11 +100,8 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const [items, setItems] = useState<Item[]>([]);
   const [format, setFormat] = useState<DownloadFormat>("mp3");
-
-  // The URL that produced the results on screen. Kept separate from the input
-  // so editing the box does not make "Search deeper" scan a different page
-  // than the one whose empty result prompted it.
-  const scannedUrl = useRef("");
+  // A newer search makes an older one's late answers moot.
+  const run = useRef(0);
 
   function patch(url: string, next: Partial<Item>) {
     setItems((list) =>
@@ -122,78 +118,76 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
   }, [downloading, onBusyChange]);
   useEffect(() => () => onBusyChange(false), [onBusyChange]);
 
-  async function runQuick(e: React.FormEvent) {
+  /// Every pass at once; rows are added as each answers, the page's own
+  /// players ahead of links.
+  async function search(page: string, tabId?: string) {
+    const me = ++run.current;
+    const passes: [string, () => Promise<Found[]>][] = [];
+    if (tabId) passes.push(["the open tab", () => scanTab(tabId)]);
+    if (page) {
+      passes.push(["the page's player", () => scanPageQuick(page)]);
+      passes.push(["every link on the page", () => scanPageDeep(page)]);
+      if (!tabId) passes.push(["the page in a browser", () => scanRendered(page)]);
+    }
+
+    const seen = new Set<string>();
+    const errors: string[] = [];
+    let left = passes.map(([name]) => name);
+    setItems([]);
+    setPhase({ at: "searching", left });
+
+    await Promise.all(
+      passes.map(async ([name, pass]) => {
+        try {
+          const found = await pass();
+          if (me !== run.current) return;
+          const fresh = found.filter((f) => !seen.has(f.url));
+          fresh.forEach((f) => seen.add(f.url));
+          if (fresh.length > 0) {
+            setItems((list) =>
+              [...list, ...fresh.map(itemOf)].sort(
+                (a, b) => Number(a.found.how !== "embedded") - Number(b.found.how !== "embedded")
+              )
+            );
+          }
+        } catch (err) {
+          errors.push(typeof err === "string" ? err : "That page couldn't be searched.");
+        } finally {
+          if (me === run.current) {
+            left = left.filter((n) => n !== name);
+            if (left.length > 0) setPhase({ at: "searching", left });
+          }
+        }
+      })
+    );
+
+    if (me !== run.current) return;
+    // Only when every pass failed is it an error; one empty answer among
+    // several is just that technique finding nothing.
+    setPhase(
+      seen.size === 0 && errors.length === passes.length
+        ? { at: "error", message: errors[0] }
+        : { at: "done" }
+    );
+  }
+
+  function submit(e: React.FormEvent) {
     e.preventDefault();
     const clean = url.trim();
     // A new search replaces the list, and a running download's row with it.
     if (!clean || downloading) return;
-
-    scannedUrl.current = clean;
-    setItems([]);
-    setPhase({ at: "quick" });
-
-    try {
-      const found = await scanPageQuick(clean);
-      if (found.length > 0) {
-        setItems(found.map(itemOf));
-        setPhase({ at: "results", deepDone: false });
-      } else {
-        // Nothing found is the expected answer for most pages. Offering the
-        // deep pass here is the whole point of splitting the two.
-        setPhase({ at: "empty", deepDone: false });
-      }
-    } catch (err) {
-      setPhase({
-        at: "error",
-        message: typeof err === "string" ? err : "That page couldn't be searched.",
-      });
-    }
+    search(clean);
   }
 
   // Opened from the browser's Download button on a page yt2mp has no source
-  // for: read the tab itself, which has the user's sign-in, rather than
-  // fetching the address from outside.
+  // for: read the tab itself, which has the user's sign-in, and search its
+  // address from outside as well.
   useEffect(() => {
     if (!live) return;
-    setItems([]);
-    setPhase({ at: "quick" });
-    scanTab(live.id)
-      .then((found) => {
-        setItems(found.map(itemOf));
-        setPhase(
-          found.length > 0
-            ? { at: "results", deepDone: true }
-            : { at: "empty", deepDone: true }
-        );
-      })
-      .catch((err) =>
-        setPhase({
-          at: "error",
-          message: typeof err === "string" ? err : "That page couldn't be read.",
-        })
-      );
+    const page = getBrowser().tabs.find((t) => t.id === live.id)?.url ?? "";
+    search(/^https?:/.test(page) ? page : "", live.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
-
-  async function runDeep() {
-    const clean = scannedUrl.current || url.trim();
-    if (!clean || downloading) return;
-
-    setPhase({ at: "deep" });
-    try {
-      const found = await scanPageDeep(clean);
-      setItems(found.map(itemOf));
-      setPhase(
-        found.length > 0
-          ? { at: "results", deepDone: true }
-          : { at: "empty", deepDone: true }
-      );
-    } catch (err) {
-      setPhase({
-        at: "error",
-        message: typeof err === "string" ? err : "That page couldn't be searched.",
-      });
-    }
-  }
 
   async function grab(item: Item) {
     const id = crypto.randomUUID();
@@ -238,88 +232,61 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
     }
   }
 
-  const searching = phase.at === "quick" || phase.at === "deep";
+  const searching = phase.at === "searching";
 
   return (
     <section className="scan">
-      <form className="scan-form" onSubmit={runQuick}>
+      <form className="scan-form" onSubmit={submit}>
         <input
           type="text"
           className="url-input"
           placeholder="Paste the address of a page that has videos on it"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          disabled={searching}
           spellCheck={false}
           autoComplete="off"
         />
+        {/* Never locked while searching: the slowest pass can take a minute,
+            and a new search simply replaces the one still running. */}
         <button
           type="submit"
           className="submit-btn"
-          disabled={searching || downloading || !url.trim()}
+          disabled={downloading || !url.trim()}
           title={downloading ? "Finish or stop the downloads below first" : undefined}
         >
-          {searching ? (
-            <>
-              <span className="submit-spinner" aria-hidden="true" />
-              Searching…
-            </>
-          ) : (
-            "Search page"
-          )}
+          {searching ? <span className="submit-spinner" aria-hidden="true" /> : null}
+          Search page
         </button>
       </form>
 
       {phase.at === "idle" ? (
         <p className="scan-lead">
-          Works on articles, course pages and listings.
+          Works on articles, course pages, listings and sites with their own player.
         </p>
       ) : null}
 
-      {/* The waiting copy. Each stage says what is happening and how long it
-          tends to take, because both passes are long enough that silence
-          reads as a hang. */}
-      {phase.at === "quick" ? (
+      {phase.at === "searching" ? (
         <div className="scan-wait">
-          <p className="scan-wait-title">Looking at the page…</p>
-          <p className="scan-wait-sub">Usually a few seconds.</p>
-        </div>
-      ) : null}
-
-      {phase.at === "deep" ? (
-        <div className="scan-wait">
-          <p className="scan-wait-title">Checking every link on the page…</p>
-          <p className="scan-wait-sub">This can take a minute.</p>
+          <p className="scan-wait-title">
+            {items.length > 0 ? "Still looking…" : "Looking everywhere on the page…"}
+          </p>
+          <p className="scan-wait-sub">Checking {phase.left.join(", ")}. Up to a minute.</p>
         </div>
       ) : null}
 
       {phase.at === "error" ? <ErrorNote message={phase.message} /> : null}
 
-      {phase.at === "empty" ? (
+      {phase.at === "done" && items.length === 0 ? (
         <div className="scan-empty">
-          {phase.deepDone ? (
-            <>
-              <p className="scan-wait-title">No videos found on that page.</p>
-              <p className="scan-wait-sub">
-                If you can see one playing, copy its link into the Any link tab.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="scan-wait-title">No video playing on that page.</p>
-              <p className="scan-wait-sub">
-                Most pages link to their videos instead. A deeper search checks
-                every link.
-              </p>
-              <button type="button" className="submit-btn" onClick={runDeep}>
-                Search deeper
-              </button>
-            </>
-          )}
+          <p className="scan-wait-title">No videos found on that page.</p>
+          <p className="scan-wait-sub">
+            If the video only plays after you sign in, open the page in a tab,
+            start it, and press Download.
+          </p>
         </div>
       ) : null}
 
-      {phase.at === "results" ? (
+      {items.length > 0 ? (
         <>
           <div className="scan-summary">
             <span className="scan-count">
@@ -345,17 +312,6 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
                 Video
               </button>
             </div>
-
-            {!phase.deepDone ? (
-              <button
-                type="button"
-                className="scan-deeper-btn"
-                onClick={runDeep}
-                disabled={downloading}
-              >
-                Search deeper
-              </button>
-            ) : null}
           </div>
 
           <div className="dllist scan-list">

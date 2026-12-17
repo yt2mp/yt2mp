@@ -102,7 +102,11 @@ fn harvest_links(html: &str, base: &url_lite::Base) -> Vec<String> {
     // same page list their results the same way.
     let mut out = BTreeSet::new();
 
-    for attr in ["href=", "src="] {
+    // `content=` carries og:video and twitter:player embeds, and the JSON keys
+    // a page's structured data names its video with. Those two hold any text
+    // too, so only absolute addresses are taken from them.
+    for attr in ["href=", "src=", "content=", "\"embedUrl\":", "\"contentUrl\":"] {
+        let absolute_only = !matches!(attr, "href=" | "src=");
         let mut rest = html;
         while let Some(at) = rest.find(attr) {
             rest = &rest[at + attr.len()..];
@@ -111,10 +115,13 @@ fn harvest_links(html: &str, base: &url_lite::Base) -> Vec<String> {
                 continue;
             }
             let Some(end) = rest[1..].find(quote) else { break };
-            let raw = &rest[1..1 + end];
+            let raw = decode_entities(&rest[1..1 + end]).replace("\\/", "/");
             rest = &rest[1 + end..];
 
-            if let Some(abs) = base.resolve(&decode_entities(raw)) {
+            if absolute_only && !raw.starts_with("http") {
+                continue;
+            }
+            if let Some(abs) = base.resolve(&raw) {
                 out.insert(abs);
             }
         }
@@ -335,9 +342,18 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
 
     let mut candidates = harvest_links(&html, &base);
 
+    // Files the page names directly (a <video src>, a player's config in a
+    // script). The probe below turns these away — it runs with the generic
+    // extractor off — so they become rows here.
+    let mut direct: Vec<String> = candidates.iter().filter(|u| is_direct_media(u)).cloned().collect();
+    direct.extend(media_urls_in(&html));
+    let mut out = direct_rows(direct, &title_of(&html));
+
     // The page itself is not a candidate: the quick pass already tried it, and
     // including it here would re-run the generic extractor that pass exists for.
-    candidates.retain(|c| c.trim_end_matches('/') != page_url.trim_end_matches('/'));
+    candidates.retain(|c| {
+        !is_direct_media(c) && c.trim_end_matches('/') != page_url.trim_end_matches('/')
+    });
 
     // Sort likely media links to the front *before* the cap. The harvest is
     // alphabetical, so without this a page whose fonts and CDN assets sort
@@ -346,47 +362,110 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
     candidates.sort_by_key(|u| !looks_like_media(u));
     candidates.truncate(MAX_CANDIDATES);
 
-    if candidates.is_empty() {
-        return Ok(Vec::new());
+    if !candidates.is_empty() {
+        let found = probe_candidates(&candidates).await?;
+        let have: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
+        out.extend(found.into_iter().filter(|f| !have.contains(&f.url)));
     }
+    Ok(out)
+}
 
-    probe_candidates(&candidates).await
+/// The page's `<title>`, for rows that have no title of their own.
+fn title_of(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    lower
+        .find("<title")
+        .and_then(|at| Some(at + lower[at..].find('>')? + 1))
+        .and_then(|start| Some((start, start + lower[start..].find("</title")?)))
+        .map(|(s, e)| decode_entities(html[s..e].trim()))
+        .unwrap_or_else(|| "Untitled".to_string())
 }
 
 
 /// What the open tab reported: see `tabs::CAPTURE_JS`.
 #[derive(serde::Deserialize)]
 pub struct LivePage {
+    #[serde(default)]
+    page: String,
     title: String,
+    /// Media elements (shadow roots included) and the page's own fetches.
     media: Vec<String>,
+    /// Frames and declared embeds (og:video, twitter:player, embedUrl).
     frames: Vec<String>,
+    /// The rendered document and its same-site frames, after scripts ran.
+    #[serde(default)]
+    html: String,
+    /// What the tab's network traffic showed (`tabs::sniffed`): this sees
+    /// cross-site frames and script-built players the page itself hides.
+    #[serde(default)]
+    pub sniffed: Vec<String>,
 }
 
-/// Direct media addresses plus whatever yt-dlp recognises among the page's
-/// frames (Vimeo, YouTube and the like embedded in a lesson page).
-pub async fn from_live(page: LivePage) -> Vec<Found> {
-    let mut seen = std::collections::HashSet::new();
-    let mut out: Vec<Found> = page
+/// Everything the open tab shows: media elements, network traffic, media
+/// addresses written anywhere in the rendered page, and — with `probe` —
+/// whatever yt-dlp recognises among its frames, embeds and links (a listing
+/// a script drew is only visible here). Probing costs yt-dlp time, so the
+/// hidden-tab polling leaves it for its last read.
+pub async fn from_live(page: LivePage, probe: bool) -> Vec<Found> {
+    let title = clean_field(&page.title).unwrap_or_else(|| "Untitled".to_string());
+    let media: Vec<String> = page
         .media
         .iter()
-        .filter(|u| is_direct_media(u) && seen.insert(u.split('?').next().unwrap_or(u).to_string()))
-        .map(|u| Found {
-            url: u.clone(),
-            title: clean_field(&page.title).unwrap_or_else(|| "Untitled".to_string()),
-            duration: 0.0,
-            uploader: String::new(),
-            site: u.split('/').nth(2).unwrap_or("").to_string(),
-            how: Origin::Embedded,
-        })
+        .filter(|u| is_direct_media(u))
+        .cloned()
+        .chain(page.sniffed)
+        .chain(media_urls_in(&page.html))
         .collect();
+    let mut out = direct_rows(media, &title);
+    let mut seen: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
 
-    let frames: Vec<String> = page.frames.into_iter().take(MAX_CANDIDATES).collect();
-    if !frames.is_empty() {
-        if let Ok(found) = probe_candidates(&frames).await {
-            out.extend(found.into_iter().filter(|f| seen.insert(f.url.clone())));
+    if probe {
+        let base = url_lite::Base::of(&page.page);
+        let mut links = base.as_ref().map(|b| harvest_links(&page.html, b)).unwrap_or_default();
+        // The links the served page already had are the deep pass's to check
+        // (Find runs both at once); this one takes only what scripts added.
+        // Measured on a YouTube page: probing both sets twice took minutes.
+        let key = |u: &str| u.split(['&', '#']).next().unwrap_or(u).to_string();
+        let served: std::collections::HashSet<String> = match (&base, fetch_page(&page.page).await) {
+            (Some(b), Ok(raw)) => harvest_links(&raw, b).iter().map(|u| key(u)).collect(),
+            _ => Default::default(),
+        };
+        links.retain(|u| {
+            !is_direct_media(u)
+                && !served.contains(&key(u))
+                && u.trim_end_matches('/') != page.page.trim_end_matches('/')
+        });
+        links.sort_by_key(|u| !looks_like_media(u));
+        let mut candidates = page.frames;
+        candidates.extend(links);
+        let mut once = std::collections::HashSet::new();
+        candidates.retain(|u| once.insert(u.clone()));
+        candidates.truncate(MAX_CANDIDATES);
+        if !candidates.is_empty() {
+            if let Ok(found) = probe_candidates(&candidates).await {
+                out.extend(found.into_iter().filter(|f| seen.insert(f.url.clone())));
+            }
         }
     }
     out
+}
+
+/// Rows for direct media addresses: stream pieces out, a found stream's own
+/// parts out, one row per address.
+fn direct_rows(media: Vec<String>, title: &str) -> Vec<Found> {
+    let mut seen = std::collections::HashSet::new();
+    drop_parts(media.into_iter().filter(|u| !is_piece(u)).collect())
+        .into_iter()
+        .filter(|u| seen.insert(u.split('?').next().unwrap_or(u).to_string()))
+        .map(|u| Found {
+            site: u.split('/').nth(2).unwrap_or("").to_string(),
+            url: u,
+            title: title.to_string(),
+            duration: 0.0,
+            uploader: String::new(),
+            how: Origin::Embedded,
+        })
+        .collect()
 }
 
 /// A playlist or a whole file, not one of the thousand pieces a player
@@ -396,6 +475,95 @@ fn is_direct_media(url: &str) -> bool {
     [".m3u8", ".mpd", ".mp4", ".webm", ".mp3", ".m4a"]
         .iter()
         .any(|e| path.ends_with(e))
+}
+
+/// A byte range of a file a player streams piece by piece (YouTube's
+/// `videoplayback`, `range=`/`bytestart=` requests): never a whole video.
+fn is_piece(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let query = lower.split_once('?').map_or("", |(_, q)| q);
+    lower.contains("/videoplayback")
+        || query.split('&').any(|kv| kv.starts_with("range=") || kv.starts_with("bytestart="))
+}
+
+/// Every absolute media address written anywhere in a text: page source,
+/// inline scripts, data attributes, a player's JSON config. JSON's escaped
+/// slashes are undone first, which is how most configs write their URLs.
+pub fn media_urls_in(text: &str) -> Vec<String> {
+    let text = text
+        .replace("\\/", "/")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("&quot;", "\"")
+        .replace("&#34;", "\"")
+        .replace("&amp;", "&");
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("http") {
+        rest = &rest[at..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || "\"'<>\\`(){}[]|^".contains(c))
+            .unwrap_or(rest.len());
+        let url = rest[..end].trim_end_matches([',', ';', '.']);
+        if (url.starts_with("http://") || url.starts_with("https://"))
+            && is_direct_media(url)
+            && !is_piece(url)
+            && seen.insert(url.to_string())
+        {
+            out.push(url.to_string());
+        }
+        rest = &rest[end.max(4)..];
+    }
+    out
+}
+
+/// A response a tab received that is a whole video or a playlist: by its
+/// address, or by its declared type when the address has no extension
+/// (`/stream?id=…` served as an HLS playlist). Stream pieces are left out.
+pub fn is_media_response(url: &str, content_type: &str) -> bool {
+    if is_piece(url) {
+        return false;
+    }
+    if is_direct_media(url) {
+        return true;
+    }
+    let ct = content_type.to_ascii_lowercase();
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    let piece = ct.contains("mp2t")
+        || ct.contains("iso.segment")
+        || [".ts", ".m4s", ".aac", ".vtt", ".webvtt"].iter().any(|e| path.ends_with(e));
+    ct.contains("mpegurl")
+        || ct.contains("dash+xml")
+        || ((ct.starts_with("video/") || ct.starts_with("audio/")) && !piece)
+}
+
+fn is_playlist(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    path.ends_with(".m3u8") || path.ends_with(".mpd")
+}
+
+fn dir_of(url: &str) -> &str {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    path.rfind('/').map_or(path, |i| &path[..=i])
+}
+
+/// Once a stream's playlist is found, its parts are noise: a master playlist
+/// keeps its variant, audio and subtitle playlists and its segments in
+/// folders under its own, so anything in a folder below a found playlist is
+/// dropped. Playlists come first, since they are what a player was built on.
+fn drop_parts(mut urls: Vec<String>) -> Vec<String> {
+    let dirs: Vec<String> = urls
+        .iter()
+        .filter(|u| is_playlist(u))
+        .map(|u| dir_of(u).to_string())
+        .collect();
+    urls.retain(|u| {
+        let d = dir_of(u);
+        !dirs.iter().any(|p| d.len() > p.len() && d.starts_with(p.as_str()))
+    });
+    urls.sort_by_key(|u| !is_playlist(u));
+    urls
 }
 
 /// Every picture the page's HTML points at, in page order: `<img>` and
@@ -543,7 +711,28 @@ fn looks_like_media(url: &str) -> bool {
 ///
 /// `--ignore-errors` keeps one dead link from ending the batch, and `--print`
 /// means only the ones that worked produce a line.
+///
+/// Split over a few yt-dlp processes at once: a link to a known site costs
+/// 2–3 s to look up (measured on YouTube), so a page of 100 video links took
+/// four minutes in one process and ran into the timeout, losing every row.
+/// A chunk that times out now loses only its own rows.
 async fn probe_candidates(urls: &[String]) -> Result<Vec<Found>, String> {
+    const PROCESSES: usize = 6;
+    let size = urls.len().div_ceil(PROCESSES).max(1);
+    let handles: Vec<_> = urls
+        .chunks(size)
+        .map(|chunk| tokio::spawn(probe_chunk(chunk.to_vec())))
+        .collect();
+    let mut out = Vec::new();
+    for handle in handles {
+        if let Ok(Ok(found)) = handle.await {
+            out.extend(found);
+        }
+    }
+    Ok(out)
+}
+
+async fn probe_chunk(urls: Vec<String>) -> Result<Vec<Found>, String> {
     let dir = std::env::temp_dir();
     let list_path = dir.join(format!("yt2mp-scan-{}.txt", uuid::Uuid::new_v4()));
 
@@ -572,12 +761,16 @@ async fn probe_candidates(urls: &[String]) -> Result<Vec<Found>, String> {
         list_path.to_string_lossy().into_owned(),
         "--print".into(),
         "%(webpage_url)s\t%(title)s\t%(duration)s\t%(uploader)s\t%(extractor_key)s".into(),
+        // --print writes in the console's code page on Windows otherwise,
+        // and a Turkish title came out as "Ma� �zeti".
+        "--encoding".into(),
+        "utf-8".into(),
     ];
 
-    // Measured: ~1.2s per link yt-dlp actually recognises, and rejections are
-    // free. MAX_CANDIDATES of real links is the worst case, and this leaves
-    // room around it rather than cutting a scan off just before it finishes.
-    const DEEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(240);
+    // Measured: 2–3 s per link yt-dlp actually recognises, and rejections are
+    // free. A chunk is a sixth of MAX_CANDIDATES, 20 links, so this leaves room
+    // around its worst case.
+    const DEEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
     // Partial, not plain: --ignore-errors makes yt-dlp exit non-zero whenever
     // any input failed, and in a batch harvested from a page most inputs are
@@ -760,6 +953,64 @@ mod tests {
         for raw in ["mailto:a@b.com", "javascript:void(0)", "#top", ""] {
             assert_eq!(base().resolve(raw), None, "should have dropped {raw}");
         }
+    }
+
+    #[test]
+    fn a_found_stream_hides_its_own_parts() {
+        let m = "https://s.example/HLS/EP%202/v2/master.m3u8";
+        let got = drop_parts(vec![
+            "https://s.example/HLS/EP%202/v2/video/1080p/index.m3u8".into(),
+            "https://s.example/HLS/EP%202/v2/audio/jp/index.m3u8".into(),
+            "https://other.example/clip.mp4".into(),
+            m.into(),
+        ]);
+        assert_eq!(got, vec![m.to_string(), "https://other.example/clip.mp4".to_string()]);
+    }
+
+    #[test]
+    fn media_addresses_are_found_in_any_text() {
+        let text = r#"<div data-cfg="{&quot;file&quot;:&quot;https://c.example/a/master.m3u8?t=1&amp;x=2&quot;}"></div>
+            <script>player({"src":"https:\/\/c.example\/b\/clip.mp4","poster":"https://c.example/p.jpg"});
+            var s = 'https://c.example/c/song.mp3'; // https://c.example/videoplayback/x.mp4?range=0-100
+            see https://c.example/d/talk.webm, and https://c.example/page.html</script>"#;
+        assert_eq!(
+            media_urls_in(text),
+            vec![
+                "https://c.example/a/master.m3u8?t=1&x=2",
+                "https://c.example/b/clip.mp4",
+                "https://c.example/c/song.mp3",
+                "https://c.example/d/talk.webm",
+            ]
+        );
+    }
+
+    #[test]
+    fn declared_embeds_are_harvested_but_only_as_absolute_addresses() {
+        let html = r#"<meta property="og:video" content="https://player.vimeo.com/video/1">
+            <meta name="description" content="Watch this now">
+            <script type="application/ld+json">{"embedUrl":"https:\/\/www.youtube.com\/embed\/abc"}</script>"#;
+        let got = harvest_links(html, &base());
+        assert!(got.contains(&"https://player.vimeo.com/video/1".to_string()));
+        assert!(got.contains(&"https://www.youtube.com/embed/abc".to_string()));
+        assert!(!got.iter().any(|u| u.contains("Watch")));
+    }
+
+    #[test]
+    fn the_page_title_names_its_direct_files() {
+        assert_eq!(title_of("<html><TITLE>Ep 2 &amp; more</TITLE>"), "Ep 2 & more");
+        assert_eq!(title_of("<p>no title</p>"), "Untitled");
+    }
+
+    #[test]
+    fn network_responses_are_judged_by_type_when_the_address_says_nothing() {
+        assert!(!is_media_response("https://r1.googlevideo.com/videoplayback?id=1", "video/mp4"));
+        assert!(!is_media_response("https://a.example/v.mp4?bytestart=0&byteend=9", "video/mp4"));
+        assert!(is_media_response("https://a.example/s?id=1", "application/vnd.apple.mpegurl"));
+        assert!(is_media_response("https://a.example/get?id=1", "video/mp4"));
+        assert!(is_media_response("https://a.example/v/master.m3u8", ""));
+        assert!(!is_media_response("https://a.example/seg-1.ts", "video/mp2t"));
+        assert!(!is_media_response("https://a.example/seg-1.m4s", "video/mp4"));
+        assert!(!is_media_response("https://a.example/app.js", "text/javascript"));
     }
 
     #[test]

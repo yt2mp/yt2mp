@@ -28,6 +28,37 @@ use tauri::{
 
 const PREFIX: &str = "tab-";
 
+/// Tabs Find opens out of sight to let a page's own scripts start its
+/// player. They are muted and may not open popups.
+const SCAN: &str = "scan-";
+
+/// Media addresses each tab's network traffic carried since its page last
+/// loaded. Capped, so a page left playing for hours can't grow it forever.
+static SNIFFED: Mutex<std::collections::BTreeMap<String, Vec<String>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+const SNIFF_CAP: usize = 200;
+
+fn sniffed(id: &str) -> Vec<String> {
+    SNIFFED.lock().unwrap().get(id).cloned().unwrap_or_default()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn remember(id: &str, urls: impl IntoIterator<Item = String>) {
+    let mut all = SNIFFED.lock().unwrap();
+    let list = all.entry(id.to_string()).or_default();
+    for url in urls {
+        if list.len() < SNIFF_CAP && !list.contains(&url) {
+            list.push(url);
+        }
+    }
+}
+
+/// Tabs Find opens sit outside the window rather than hidden: a hidden page
+/// counts as not visible, and many players wait to be seen before loading.
+fn is_scan(label_or_id: &str) -> bool {
+    tab_id(label_or_id).unwrap_or(label_or_id).starts_with(SCAN)
+}
+
 /// Where the page area sits in the window, in logical pixels, as the React
 /// side last measured it. Every tab is laid out there.
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -165,18 +196,25 @@ pub async fn tab_open<R: Runtime>(
         .zoom_hotkeys_enabled(true)
         .focused(show);
 
-    let webview = window
-        .add_child(
-            builder,
+    let scan = is_scan(&id);
+    let (pos, size) = if scan {
+        (LogicalPosition::new(-30000.0, -30000.0), LogicalSize::new(1280.0, 720.0))
+    } else {
+        (
             LogicalPosition::new(b.x, b.y),
             LogicalSize::new(b.width.max(1.0), b.height.max(1.0)),
         )
+    };
+    let webview = window
+        .add_child(builder, pos, size)
         .map_err(|e| format!("The tab could not be opened: {e}"))?;
 
     #[cfg(windows)]
     win::attach(&webview, app.clone(), id);
 
-    if show {
+    if scan {
+        // Left showing, out of sight: see `is_scan`.
+    } else if show {
         show_only(&app, Some(&label), b, true);
     } else {
         let _ = webview.hide();
@@ -204,7 +242,7 @@ fn new_window<R: Runtime>(
     url: Url,
     features: tauri::webview::NewWindowFeatures,
 ) -> NewWindowResponse<R> {
-    if !allowed(&url) {
+    if !allowed(&url) || from.starts_with(SCAN) {
         return NewWindowResponse::Deny;
     }
     // A popup that fails to open becomes a tab: better than nothing.
@@ -237,7 +275,7 @@ fn popup<R: Runtime>(
     let opener = from.to_string();
     // The label is outside the capability, like a tab's: the popup is a site
     // and reaches no app command.
-    tauri::WebviewWindowBuilder::new(app, format!("popup-{n}"), WebviewUrl::External(url.clone()))
+    let window = tauri::WebviewWindowBuilder::new(app, format!("popup-{n}"), WebviewUrl::External(url.clone()))
         .window_features(features)
         .title(url.host_str().unwrap_or("Sign in"))
         .on_navigation(allowed)
@@ -258,12 +296,16 @@ fn popup<R: Runtime>(
             }
             NewWindowResponse::Deny
         })
-        .build()
+        .build()?;
+    #[cfg(windows)]
+    win::close_with_page(&window);
+    Ok(window)
 }
 
 #[tauri::command]
 pub async fn tab_close<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     let label = label(&id)?;
+    SNIFFED.lock().unwrap().remove(&id);
     if let Some(webview) = app.get_webview(&label) {
         webview.close().map_err(|e| e.to_string())?;
     }
@@ -302,7 +344,7 @@ fn show_only<R: Runtime>(app: &AppHandle<R>, target: Option<&str>, b: Bounds, fo
         win::foreground(webview, true);
     }
     for (label, webview) in &all {
-        if tab_id(label).is_some() && Some(label.as_str()) != target {
+        if tab_id(label).is_some() && !is_scan(label) && Some(label.as_str()) != target {
             let _ = webview.hide();
             #[cfg(windows)]
             win::foreground(webview, false);
@@ -318,7 +360,7 @@ pub async fn tab_bounds<R: Runtime>(
 ) -> Result<(), String> {
     *tabs.bounds.lock().unwrap() = bounds;
     for (label, webview) in app.webviews() {
-        if tab_id(&label).is_some() {
+        if tab_id(&label).is_some() && !is_scan(&label) {
             let _ = webview.set_position(LogicalPosition::new(bounds.x, bounds.y));
             let _ = webview.set_size(LogicalSize::new(
                 bounds.width.max(1.0),
@@ -375,30 +417,41 @@ pub async fn tab_go<R: Runtime>(
 /// reads the live tab, so a page behind the user's own sign-in works the same
 /// as it does on screen.
 ///
-/// Only addresses are read: no cookies, no page text, nothing leaves the tab
-/// but what the page itself loaded.
+/// Only addresses come back: the page's text is searched for them here and
+/// goes nowhere else, and no cookies are read.
+///
+/// `probe` (default on) also asks yt-dlp about the page's frames, embeds and
+/// links, which takes seconds; Find's hidden tab polls without it.
 #[tauri::command]
 pub async fn tab_scan<R: Runtime>(
     app: AppHandle<R>,
     id: String,
+    probe: Option<bool>,
 ) -> Result<Vec<crate::scan::Found>, String> {
     let label = label(&id)?;
     let webview = app.get_webview(&label).ok_or("That tab is closed.")?;
     #[cfg(windows)]
     {
+        // Find's own out-of-sight tab may be pressed: start whatever waits
+        // for a click. Never the user's tabs.
+        if is_scan(&id) {
+            let (tx, _) = tokio::sync::oneshot::channel();
+            win::eval(&webview, PLAY_JS.to_string(), tx);
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         win::eval(&webview, CAPTURE_JS.to_string(), tx);
         let raw = tokio::time::timeout(std::time::Duration::from_secs(10), rx)
             .await
             .map_err(|_| "The page didn't answer.".to_string())?
             .map_err(|_| "The page didn't answer.".to_string())?;
-        let page: crate::scan::LivePage = serde_json::from_str(&raw)
+        let mut page: crate::scan::LivePage = serde_json::from_str(&raw)
             .map_err(|_| "Couldn't read that page.".to_string())?;
-        Ok(crate::scan::from_live(page).await)
+        page.sniffed = sniffed(&id);
+        Ok(crate::scan::from_live(page, probe.unwrap_or(true)).await)
     }
     #[cfg(not(windows))]
     {
-        let _ = webview;
+        let _ = (webview, probe);
         Err("Scanning an open tab needs Windows.".into())
     }
 }
@@ -442,25 +495,60 @@ pub async fn tab_images<R: Runtime>(
     }
 }
 
-/// Runs inside the page. Collects what it plays or embeds: media elements,
-/// every address the page fetched (that is where a player's playlist shows
-/// up), and addresses written into inline scripts. One level of same-site
-/// frames is read as well, since lesson players usually live in one.
+/// Runs inside the page. Collects what it plays or embeds: media elements
+/// (inside web components' shadow roots too), frames, embedded players and
+/// declared video embeds (og:video, twitter:player, embedUrl), every address
+/// the page fetched, and the rendered HTML itself, which Rust searches for
+/// media addresses and links. One level of same-site frames is read as well,
+/// since lesson players usually live in one.
 #[cfg(windows)]
 const CAPTURE_JS: &str = r#"(() => {
-  const media = new Set(), frames = new Set();
-  const add = (set, x) => { try { if (x && !/^(blob|data|javascript):/.test(x)) set.add(new URL(x, location.href).href); } catch (e) {} };
+  const media = new Set(), frames = new Set(), html = [];
+  const add = (set, x) => { try { if (x && !/^(blob|data|javascript|about):/.test(x)) set.add(new URL(x, location.href).href); } catch (e) {} };
+  const deep = (root, sel, out = []) => {
+    root.querySelectorAll(sel).forEach(e => out.push(e));
+    root.querySelectorAll('*').forEach(e => { if (e.shadowRoot) deep(e.shadowRoot, sel, out); });
+    return out;
+  };
   const grab = (doc, win) => {
-    doc.querySelectorAll('video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); });
-    doc.querySelectorAll('iframe').forEach(f => add(frames, f.src));
+    deep(doc, 'video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); });
+    deep(doc, 'iframe,embed,object').forEach(f => add(frames, f.src || f.data));
+    doc.querySelectorAll('meta[property^="og:video"],meta[name^="twitter:player"],meta[property^="twitter:player"],[itemprop="embedUrl"],[itemprop="contentUrl"]')
+      .forEach(m => add(frames, m.content || m.href || m.src));
     try { win.performance.getEntriesByType('resource').forEach(r => add(media, r.name)); } catch (e) {}
-    doc.querySelectorAll('script:not([src])').forEach(s => {
-      (s.textContent.match(/https?:\/\/[^"'\s\\<>]+\.(?:m3u8|mp4|mpd|webm|mp3|m4a)[^"'\s\\<>]*/g) || []).forEach(u => add(media, u));
-    });
+    if (doc.documentElement) html.push(doc.documentElement.outerHTML);
   };
   grab(document, window);
   document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) grab(f.contentDocument, f.contentWindow); } catch (e) {} });
-  return { page: location.href, title: document.title, media: [...media], frames: [...frames] };
+  return { page: location.href, title: document.title, media: [...media], frames: [...frames], html: html.join('\n').slice(0, 8000000) };
+})()"#;
+
+/// Runs once in Find's out-of-sight tab: plays every media element (muted)
+/// and presses whatever looks like a play button, so a player that loads its
+/// stream only on a click does so. Links are never pressed.
+#[cfg(windows)]
+const PLAY_JS: &str = r#"(() => {
+  if (window.__yt2mpPoked || document.readyState !== 'complete') return 0;
+  window.__yt2mpPoked = true;
+  const deep = (root, sel, out = []) => {
+    root.querySelectorAll(sel).forEach(e => out.push(e));
+    root.querySelectorAll('*').forEach(e => { if (e.shadowRoot) deep(e.shadowRoot, sel, out); });
+    return out;
+  };
+  const word = /(^|[\s_-])(big-?)?play(er)?(-?(button|btn|icon|overlay))?($|[\s_-])|vjs-big-play|jw-display-icon|plyr__control--overlaid|ytp-large-play/i;
+  const cls = e => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || '');
+  let n = 0;
+  const poke = doc => {
+    deep(doc, 'video,audio').forEach(v => { try { v.muted = true; const p = v.play(); if (p) p.catch(() => {}); n++; } catch (e) {} });
+    deep(doc, 'button,[role=button],div,span')
+      .filter(e => !e.closest('a[href]') && e.getBoundingClientRect().width > 8 &&
+        (word.test(cls(e)) || /^play\b/i.test(e.getAttribute('aria-label') || e.title || '')))
+      .slice(0, 6)
+      .forEach(e => { try { e.click(); n++; } catch (x) {} });
+  };
+  poke(document);
+  document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) poke(f.contentDocument); } catch (e) {} });
+  return n;
 })()"#;
 
 /// Cookies and the cache of every site, the way "clear browsing data" does it
@@ -530,6 +618,25 @@ mod win {
                 );
                 let done = ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(())));
                 let _ = profile.ClearBrowsingData(kinds, &done);
+            }
+        });
+    }
+
+    /// A page closing its own window (`window.close()`, which is how a
+    /// sign-in popup ends) only tears down the webview inside it, and the
+    /// window frame stayed behind, white. The window now goes with it.
+    pub fn close_with_page<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+        let w = window.clone();
+        let _ = window.with_webview(move |platform| unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                let mut token = 0i64;
+                let _ = core.add_WindowCloseRequested(
+                    &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                        let _ = w.destroy();
+                        Ok(())
+                    })),
+                    &mut token,
+                );
             }
         });
     }
@@ -615,10 +722,70 @@ mod win {
         };
         let mut token = 0i64;
 
+        if id.starts_with(super::SCAN) {
+            if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
+                let _ = core8.SetIsMuted(true);
+            }
+        }
+
+        // Every media address the page's traffic carries, frames from other
+        // sites and script-built players included: the page can hide its
+        // player from the document, not from the network.
+        if let Ok(core2) = core.cast::<ICoreWebView2_2>() {
+            let id = id.clone();
+            let scan = id.starts_with(super::SCAN);
+            core2.add_WebResourceResponseReceived(
+                &WebResourceResponseReceivedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let url = text(|p| args.Request()?.Uri(p));
+                    let ct = text(|p| {
+                        args.Response()?
+                            .Headers()?
+                            .GetHeader(windows::core::w!("content-type"), p)
+                    });
+                    if crate::scan::is_media_response(&url, &ct) {
+                        super::remember(&id, [url]);
+                        return Ok(());
+                    }
+                    // Pages, frames from other sites, a player's JSON config
+                    // (and, in Find's own tab, scripts): a stream's address is
+                    // often written in one before anything plays it.
+                    let ct = ct.to_ascii_lowercase();
+                    let text_like = (["html", "json", "text/plain", "xml"].iter().any(|t| ct.contains(t))
+                        || (scan && ct.contains("javascript")))
+                        && !ct.contains("dash+xml");
+                    if text_like {
+                        if let Ok(response) = args.Response() {
+                            let id = id.clone();
+                            let _ = response.GetContent(
+                                &WebResourceResponseViewGetContentCompletedHandler::create(Box::new(
+                                    move |result, stream| {
+                                        if let (Ok(()), Some(stream)) = (result, stream) {
+                                            let body = read_upto(&stream, BODY_CAP);
+                                            super::remember(
+                                                &id,
+                                                crate::scan::media_urls_in(&String::from_utf8_lossy(&body)),
+                                            );
+                                        }
+                                        Ok(())
+                                    },
+                                )),
+                            );
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+
         {
             let (send, loading) = (send.clone(), loading.clone());
+            let id = id.clone();
             core.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |sender, _| {
+                    // A new page: what the last one played is not on this one.
+                    super::SNIFFED.lock().unwrap().remove(&id);
                     loading.set(true);
                     if let Some(core) = sender {
                         send(&core);
@@ -779,6 +946,24 @@ mod win {
             _ if ctrl && vk == PAGE_DOWN => "next",
             _ => return None,
         })
+    }
+
+    /// How much of one response's text is searched for media addresses.
+    const BODY_CAP: usize = 4 * 1024 * 1024;
+
+    /// The first `cap` bytes of a stream.
+    unsafe fn read_upto(stream: &windows::Win32::System::Com::IStream, cap: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 16384];
+        while out.len() < cap {
+            let mut read = 0u32;
+            let hr = stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read));
+            if hr.is_err() || read == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..read as usize]);
+        }
+        out
     }
 
     unsafe fn read_all(stream: &windows::Win32::System::Com::IStream) -> Vec<u8> {

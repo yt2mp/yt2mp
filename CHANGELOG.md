@@ -3,6 +3,19 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.1 (2026-12-17)
+
+- Find runs every search at once and lists results as they come in: the page's own player,
+  every link, declared embeds and media files named in the page, and the page opened out of
+  sight in a real browser, where play buttons are pressed and the network traffic and replies
+  are read. Finds players a site builds with JavaScript. "Search deeper" is gone.
+- Download in the browser also reads the tab's network traffic, so a player in a frame from
+  another site is found too.
+- Link checks run in parallel: a page full of videos no longer times out and loses every row.
+- Titles with Turkish and other non-English letters are no longer garbled in Find.
+- Sign-in popups (such as "Sign in with Google") close when they finish instead of staying
+  open as a white window.
+
 ## 0.9.0 (2026-12-11)
 
 - Images tab: lists every picture on a page, or on an open browser tab as it looks while

@@ -331,19 +331,16 @@ export interface Found {
  * The quick pass: asks the extractor to look at the page as-is, which finds an
  * embedded player when there is an obvious one. A few seconds, one request.
  *
- * An empty result is the normal answer for most pages, not an error — it is
- * the signal for offering the deep scan.
+ * An empty result is the normal answer for most pages, not an error.
  */
 export function scanPageQuick(url: string): Promise<Found[]> {
   return invoke<Found[]>("scan_page_quick", { url });
 }
 
 /**
- * The deep pass: fetches the page, pulls out every link, and asks the
- * extractor which ones it recognises. Returns the merged list, quick results
- * included, so the caller replaces its rows with this.
- *
- * Slower and only run when the user asks for it.
+ * The deep pass: fetches the page, keeps the media files it names, and asks
+ * the extractor which of its links and declared embeds it recognises. Quick
+ * results included. Slower: can take a minute on a page full of videos.
  */
 export function scanPageDeep(url: string): Promise<Found[]> {
   return invoke<Found[]>("scan_page_deep", { url });
@@ -355,6 +352,38 @@ export function scanPageDeep(url: string): Promise<Found[]> {
  */
 export function scanTab(id: string): Promise<Found[]> {
   return invoke<Found[]>("tab_scan", { id });
+}
+
+/**
+ * Opens the page in a hidden, muted tab and lets its own scripts start the
+ * player, then reads what it loaded. Finds videos a page builds with
+ * JavaScript, which neither the extractor nor the link harvest can see.
+ * Empty where there is no built-in browser (not Windows).
+ */
+export async function scanRendered(url: string): Promise<Found[]> {
+  const id = "scan-" + crypto.randomUUID().slice(0, 8);
+  try {
+    await invoke("tab_open", { id, url, show: false });
+  } catch {
+    return [];
+  }
+  try {
+    // Quick reads (no extractor) for up to ~20 s while the page loads and its
+    // play buttons are pressed; done early once two reads agree on a
+    // non-empty list. Then one full read that also checks frames and links.
+    let last = -1;
+    for (let i = 0; i < 13; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const now = await invoke<Found[]>("tab_scan", { id, probe: false }).catch(
+        () => [] as Found[]
+      );
+      if (now.length > 0 && now.length === last) break;
+      last = now.length;
+    }
+    return await invoke<Found[]>("tab_scan", { id, probe: true }).catch(() => [] as Found[]);
+  } finally {
+    invoke("tab_close", { id }).catch(() => {});
+  }
 }
 
 /** Pictures on an open tab as it looks now: the page address and the list. */
