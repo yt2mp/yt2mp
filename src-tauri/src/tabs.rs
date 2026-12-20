@@ -464,7 +464,8 @@ pub async fn page_access<R: Runtime>(
     page: &str,
     media: &str,
 ) -> crate::ytdlp::PageAccess {
-    let mut cookies = std::collections::BTreeSet::new();
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cookies = std::collections::BTreeSet::<String>::new();
     #[cfg(windows)]
     if let Some(webview) = app.get_webview("main") {
         for url in [page, media] {
