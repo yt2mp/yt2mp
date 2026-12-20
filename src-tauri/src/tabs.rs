@@ -456,6 +456,76 @@ pub async fn tab_scan<R: Runtime>(
     }
 }
 
+/// What `page` would send when asking for `media`: itself as the referrer, cut
+/// to what browsers give another site, and the cookies the built-in browser
+/// holds for the two addresses. No other site's cookies are read.
+pub async fn page_access<R: Runtime>(
+    app: &AppHandle<R>,
+    page: &str,
+    media: &str,
+) -> crate::ytdlp::PageAccess {
+    let mut cookies = std::collections::BTreeSet::new();
+    #[cfg(windows)]
+    if let Some(webview) = app.get_webview("main") {
+        for url in [page, media] {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            win::cookies(&webview, url.to_string(), tx);
+            if let Ok(Ok(lines)) =
+                tokio::time::timeout(std::time::Duration::from_secs(5), rx).await
+            {
+                cookies.extend(lines);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    crate::ytdlp::PageAccess {
+        referer: referer(page, media),
+        cookies: cookies.into_iter().collect::<String>(),
+    }
+}
+
+/// Browsers' default policy (strict-origin-when-cross-origin).
+fn referer(page: &str, media: &str) -> Option<String> {
+    let (mut page, media) = (Url::parse(page).ok()?, Url::parse(media).ok()?);
+    if !matches!(page.scheme(), "http" | "https")
+        || (page.scheme() == "https" && media.scheme() == "http")
+    {
+        return None;
+    }
+    if page.origin() != media.origin() {
+        return Some(format!("{}/", page.origin().ascii_serialization()));
+    }
+    page.set_fragment(None);
+    let _ = page.set_username("");
+    let _ = page.set_password(None);
+    Some(page.into())
+}
+
+/// One line of a Netscape cookie file, which is what yt-dlp reads.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn cookie_line(
+    domain: &str,
+    path: &str,
+    secure: bool,
+    expires: f64,
+    name: &str,
+    value: &str,
+) -> Option<String> {
+    // The format has no escaping, so a cookie with a separator in it can't go.
+    if [domain, path, name, value].iter().any(|s| s.contains(['\t', '\n', '\r'])) {
+        return None;
+    }
+    let flag = |b: bool| if b { "TRUE" } else { "FALSE" };
+    Some(format!(
+        "{domain}\t{}\t{path}\t{}\t{}\t{name}\t{value}\n",
+        flag(domain.starts_with('.')),
+        flag(secure),
+        // A session cookie has no date (-1), which the file writes as 0.
+        expires.max(0.0) as u64,
+    ))
+}
+
 /// Pictures on the open page, read from the live document: what a sign-in
 /// unlocked or a script drew shows up here, unlike the "from an address" scan.
 /// Returns the page address (the saves need it as the referrer) and the list.
@@ -660,6 +730,58 @@ mod win {
             }));
             let _ = core.ExecuteScript(&windows::core::HSTRING::from(script), &done);
         });
+    }
+
+    /// The cookies the browser would send to `url`, as cookie file lines. They
+    /// belong to the profile every tab shares, so any webview can be asked.
+    pub fn cookies<R: Runtime>(
+        webview: &Webview<R>,
+        url: String,
+        tx: tokio::sync::oneshot::Sender<Vec<String>>,
+    ) {
+        let _ = webview.with_webview(move |platform| unsafe {
+            let Ok(jar) = platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|c| c.cast::<ICoreWebView2_2>())
+                .and_then(|c| c.CookieManager())
+            else {
+                return;
+            };
+            let done = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+                let mut lines = Vec::new();
+                if let Some(list) = list {
+                    let mut count = 0;
+                    list.Count(&mut count)?;
+                    for i in 0..count {
+                        lines.extend(cookie(&list.GetValueAtIndex(i)?)?);
+                    }
+                }
+                let _ = tx.send(lines);
+                Ok(())
+            }));
+            let _ = jar.GetCookies(&windows::core::HSTRING::from(url), &done);
+        });
+    }
+
+    unsafe fn cookie(c: &ICoreWebView2Cookie) -> windows::core::Result<Option<String>> {
+        let (mut domain, mut path) = (PWSTR::null(), PWSTR::null());
+        let (mut name, mut value) = (PWSTR::null(), PWSTR::null());
+        let (mut secure, mut expires) = (BOOL::default(), 0f64);
+        c.Domain(&mut domain)?;
+        c.Path(&mut path)?;
+        c.Name(&mut name)?;
+        c.Value(&mut value)?;
+        c.IsSecure(&mut secure)?;
+        c.Expires(&mut expires)?;
+        Ok(super::cookie_line(
+            &take_pwstr(domain),
+            &take_pwstr(path),
+            secure.as_bool(),
+            expires,
+            &take_pwstr(name),
+            &take_pwstr(value),
+        ))
     }
 
     /// A tab in the background keeps running (music keeps playing), but is
@@ -1020,6 +1142,28 @@ mod tests {
         assert!(!ok("tauri://localhost/"));
         assert!(!ok("javascript:alert(1)"));
         assert!(!ok("ms-settings:privacy"));
+    }
+
+    #[test]
+    fn the_referrer_is_cut_for_other_sites() {
+        let page = "https://a.com/lesson?key=1#t";
+        assert_eq!(referer(page, "https://a.com/v.mp4").unwrap(), "https://a.com/lesson?key=1");
+        assert_eq!(referer(page, "https://cdn.b.com/v.m3u8").unwrap(), "https://a.com/");
+        assert_eq!(referer(page, "http://a.com/v.mp4"), None);
+        assert_eq!(referer("file:///c:/x", "https://a.com/v.mp4"), None);
+    }
+
+    #[test]
+    fn cookies_become_file_lines() {
+        assert_eq!(
+            cookie_line(".a.com", "/", true, -1.0, "sid", "x=1").unwrap(),
+            ".a.com\tTRUE\t/\tTRUE\t0\tsid\tx=1\n"
+        );
+        assert_eq!(
+            cookie_line("a.com", "/v", false, 1893456000.5, "n", "").unwrap(),
+            "a.com\tFALSE\t/v\tFALSE\t1893456000\tn\t\n"
+        );
+        assert_eq!(cookie_line("a.com", "/", true, 0.0, "n", "a\tb"), None);
     }
 
     #[test]

@@ -136,6 +136,12 @@ export interface StartDownloadArgs {
    * rather than overwriting.
    */
   intoDir?: string;
+  /**
+   * The page Find saw this on. If the site refuses the plain download, it is
+   * asked again the way that page would: as its referrer, with the sign-in
+   * the built-in browser holds for it.
+   */
+  page?: string;
 }
 
 /**
@@ -154,6 +160,7 @@ export function startDownload(args: StartDownloadArgs): Promise<string> {
     codec: args.codec ?? null,
     title: args.title,
     intoDir: args.intoDir ?? null,
+    page: args.page ?? null,
   });
 }
 
@@ -358,9 +365,10 @@ export function scanTab(id: string): Promise<Found[]> {
  * Opens the page in a hidden, muted tab and lets its own scripts start the
  * player, then reads what it loaded. Finds videos a page builds with
  * JavaScript, which neither the extractor nor the link harvest can see.
- * Empty where there is no built-in browser (not Windows).
+ * Empty where there is no built-in browser (not Windows). Gives up, closing
+ * the tab, once `cancelled` says so.
  */
-export async function scanRendered(url: string): Promise<Found[]> {
+export async function scanRendered(url: string, cancelled: () => boolean): Promise<Found[]> {
   const id = "scan-" + crypto.randomUUID().slice(0, 8);
   try {
     await invoke("tab_open", { id, url, show: false });
@@ -374,6 +382,7 @@ export async function scanRendered(url: string): Promise<Found[]> {
     let last = -1;
     for (let i = 0; i < 13; i++) {
       await new Promise((r) => setTimeout(r, 1500));
+      if (cancelled()) return [];
       const now = await invoke<Found[]>("tab_scan", { id, probe: false }).catch(
         () => [] as Found[]
       );

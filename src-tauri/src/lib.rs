@@ -839,6 +839,7 @@ async fn start_download(
     codec: Option<String>,
     title: String,
     into_dir: Option<String>,
+    page: Option<String>,
 ) -> Result<String, String> {
     let Some(mut detected) = platform::detect(&url) else {
         return Err("That doesn't look like a link.".into());
@@ -893,6 +894,14 @@ async fn start_download(
         downloads.inner.lock().unwrap().insert(id.clone(), tx);
     }
 
+    // The sites yt2mp knows have their own rules for sign-in.
+    let access = match page {
+        Some(page) if detected == platform::Platform::Other => {
+            Some(tabs::page_access(&app, &page, &url).await)
+        }
+        _ => None,
+    };
+
     let emit_id = id.clone();
     let result = ytdlp::download_to_path(
         &url,
@@ -901,6 +910,7 @@ async fn start_download(
         ytdlp::Codec::parse(codec.as_deref()),
         &dest,
         detected,
+        access.as_ref(),
         rx,
         |percent, stage, transfer| {
             let _ = app.emit(
@@ -1221,6 +1231,7 @@ pub fn run() {
             quota::init(app.handle().path().app_config_dir().ok());
             groq::set_app(app.handle().clone());
             clear_convert_workspace(app.handle());
+            ytdlp::clear_cookie_files();
             fit_window_to_screen(app.handle());
             Ok(())
         })

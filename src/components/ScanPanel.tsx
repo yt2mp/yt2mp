@@ -36,7 +36,7 @@ import ErrorNote from "@/components/ErrorNote";
 ///             sees it, sign-in included.
 ///
 /// The waiting copy names what is still running, because the slowest pass
-/// can legitimately take a minute and silence reads as a hang.
+/// can legitimately take minutes and silence reads as a hang.
 
 type Phase =
   | { at: "idle" }
@@ -47,6 +47,8 @@ type Phase =
 /// One result, plus whatever has happened to it since.
 interface Item {
   found: Found;
+  /** The page it was found on; empty when that is not a web address. */
+  page: string;
   id: string | null;
   progress: DownloadProgress;
   running: boolean;
@@ -57,9 +59,10 @@ interface Item {
   error: string | null;
 }
 
-function itemOf(found: Found): Item {
+function itemOf(found: Found, page: string): Item {
   return {
     found,
+    page,
     id: null,
     progress: { percent: 0, stage: "" },
     running: false,
@@ -127,7 +130,7 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
     if (page) {
       passes.push(["the page's player", () => scanPageQuick(page)]);
       passes.push(["every link on the page", () => scanPageDeep(page)]);
-      if (!tabId) passes.push(["the page in a browser", () => scanRendered(page)]);
+      if (!tabId) passes.push(["the page in a browser", () => scanRendered(page, () => me !== run.current)]);
     }
 
     const seen = new Set<string>();
@@ -145,7 +148,7 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
           fresh.forEach((f) => seen.add(f.url));
           if (fresh.length > 0) {
             setItems((list) =>
-              [...list, ...fresh.map(itemOf)].sort(
+              [...list, ...fresh.map((f) => itemOf(f, page))].sort(
                 (a, b) => Number(a.found.how !== "embedded") - Number(b.found.how !== "embedded")
               )
             );
@@ -169,6 +172,13 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
         ? { at: "error", message: errors[0] }
         : { at: "done" }
     );
+  }
+
+  /// Keeps what was found so far. Answers still on their way are dropped, as
+  /// when a new search replaces this one.
+  function stopSearch() {
+    run.current++;
+    setPhase({ at: items.length > 0 ? "done" : "idle" });
   }
 
   function submit(e: React.FormEvent) {
@@ -209,6 +219,7 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
         url: item.found.url,
         format,
         title: item.found.title,
+        page: item.page || undefined,
       });
       patch(item.found.url, {
         running: false,
@@ -270,7 +281,10 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
           <p className="scan-wait-title">
             {items.length > 0 ? "Still looking…" : "Looking everywhere on the page…"}
           </p>
-          <p className="scan-wait-sub">Checking {phase.left.join(", ")}. Up to a minute.</p>
+          <p className="scan-wait-sub">Checking {phase.left.join(", ")}. Can take a few minutes.</p>
+          <button type="button" className="scan-deeper-btn" onClick={stopSearch}>
+            {items.length > 0 ? "That's enough" : "Stop"}
+          </button>
         </div>
       ) : null}
 

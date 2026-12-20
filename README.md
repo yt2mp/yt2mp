@@ -85,6 +85,8 @@ the request needs:
 - The update check asks GitHub whether a newer version exists.
 - If you let it borrow a browser session (Instagram and TikTok need one for most posts),
   the cookies stay on your computer and go only to the site they belong to.
+- When a site refuses a video Find found, yt2mp asks again as the page would, with the
+  sign-in you have for that site in the built-in browser. Those cookies go only to that site.
 
 Downloads, history and settings are stored on your computer and nowhere else. The AI
 features have a small daily allowance on the shared keys (5 searches and 5 Spotify

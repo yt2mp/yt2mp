@@ -572,7 +572,7 @@ export default function App() {
   return (
     // The tab sets --accent for the whole window. Surfaces stay neutral in
     // every tab; only the controls that carry meaning take the colour.
-    <div className={`page page-${tab}`}>
+    <div className={`page page-${tab}${BROWSER ? "" : " page-edged"}`}>
       {/* One title bar across the top, source rail down the left. The rail
           used to be a second chrome row, which cost 42px of height on every
           screen — the thing a 768px laptop has least of. */}

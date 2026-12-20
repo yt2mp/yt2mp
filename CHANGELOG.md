@@ -3,6 +3,15 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.2 (2026-12-20)
+
+- The yt2mp tab has the same shape as every other tab and opens into the left column, which
+  no longer cuts across its foot. The window's top-left corner is clean.
+- Videos Find turns up on pages that need a sign-in can be downloaded: when the site refuses
+  the plain request, yt2mp asks again as the page would, with the sign-in the built-in browser
+  holds for that site.
+- A running search can be stopped; what it found so far stays.
+
 ## 0.9.1 (2026-12-17)
 
 - Find runs every search at once and lists results as they come in: the page's own player,

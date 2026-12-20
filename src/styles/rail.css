@@ -17,8 +17,9 @@
   width: 66px;
   padding: 6px 0;
   gap: 2px;
-  background: var(--chrome);
-  border-right: 1px solid var(--border);
+  /* The window's own ground, no line beside it: the app's tab in the title
+     bar opens into this corner, and a darker column cut across its foot. */
+  background: var(--bg);
   /* A short window scrolls the rail rather than squashing the items
      into unreadable slivers. */
   overflow-y: auto;

@@ -1116,6 +1116,72 @@ fn is_format_refusal(err: &str) -> bool {
         || e.contains("requested format is not available")
 }
 
+/// True when a site turned the download away in a way that looking like the
+/// page the video sits on could change: no referrer, or no sign-in.
+fn is_page_refusal(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    is_format_refusal(&e)
+        || e.contains("http error 4")
+        || e.contains("unsupported url")
+        || e.contains("--cookies")
+        || e.contains("logged in")
+        || e.contains("login required")
+}
+
+/// How the page a video was found on would ask for it. Only tried after the
+/// plain request was refused, so a site that never needed the sign-in is
+/// never handed it, and one that dislikes the referrer loses nothing.
+#[derive(Default)]
+pub struct PageAccess {
+    pub referer: Option<String>,
+    /// Lines of a Netscape cookie file; empty for none.
+    pub cookies: String,
+}
+
+/// The yt-dlp arguments for a [`PageAccess`]. The cookie file exists only as
+/// long as this does.
+struct PageArgs {
+    args: Vec<String>,
+    file: Option<PathBuf>,
+}
+
+const COOKIE_FILE: &str = "yt2mp-cookies-";
+
+impl PageArgs {
+    fn prepare(access: &PageAccess) -> Self {
+        let mut args = Vec::new();
+        if let Some(referer) = &access.referer {
+            args.push("--add-headers".into());
+            args.push(format!("Referer:{referer}"));
+        }
+        let mut file = None;
+        if !access.cookies.is_empty() {
+            let path = std::env::temp_dir()
+                .join(format!("{COOKIE_FILE}{}.txt", uuid::Uuid::new_v4().simple()));
+            let text = format!("# Netscape HTTP Cookie File\n{}", access.cookies);
+            if std::fs::write(&path, text).is_ok() {
+                args.push("--cookies".into());
+                args.push(path.to_string_lossy().into_owned());
+            }
+            file = Some(path);
+        }
+        Self { args, file }
+    }
+}
+
+impl Drop for PageArgs {
+    fn drop(&mut self) {
+        if let Some(path) = &self.file {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Cookie files a crash left behind, removed at startup.
+pub fn clear_cookie_files() {
+    remove_leftovers(&std::env::temp_dir().join("x"), COOKIE_FILE);
+}
+
 /// Downloads to the user's chosen path.
 ///
 /// This is the big structural win over the Electron build. There, an MP4 was
@@ -1143,6 +1209,7 @@ fn is_format_refusal(err: &str) -> bool {
 /// next to an existing "Song.m4a" made yt-dlp take that file as its own
 /// finished download, convert it, and delete it. A name nobody else uses has
 /// neither problem, and every leftover it produces can be found and removed.
+#[allow(clippy::too_many_arguments)]
 pub async fn download_to_path<F>(
     url: &str,
     format: &str,
@@ -1150,6 +1217,7 @@ pub async fn download_to_path<F>(
     codec: Codec,
     dest: &PathBuf,
     platform: crate::platform::Platform,
+    access: Option<&PageAccess>,
     control: tokio::sync::watch::Receiver<Control>,
     on_progress: F,
 ) -> Result<(), String>
@@ -1160,7 +1228,7 @@ where
     let tag = work_tag();
     let work = dest.with_file_name(format!("{tag}.{ext}"));
 
-    let result = download_ladder(url, format, quality, codec, &work, platform, control, on_progress).await;
+    let result = download_ladder(url, format, quality, codec, &work, platform, access, control, on_progress).await;
 
     let result = result.and_then(|()| {
         std::fs::rename(&work, dest)
@@ -1207,6 +1275,7 @@ async fn download_ladder<F>(
     codec: Codec,
     dest: &PathBuf,
     platform: crate::platform::Platform,
+    access: Option<&PageAccess>,
     control: tokio::sync::watch::Receiver<Control>,
     mut on_progress: F,
 ) -> Result<(), String>
@@ -1227,6 +1296,7 @@ where
         rerouted = Rerouted::prepare(url, platform).await.ok();
     }
 
+    let mut page: Option<PageArgs> = None;
     let mut last_err = String::new();
     let mut attempt = 0;
     while attempt < selectors.len() {
@@ -1234,6 +1304,7 @@ where
         let result = download_once(
             url,
             rerouted.as_ref().map(|r| r.path.as_path()),
+            page.as_ref().map_or(&[], |p| p.args.as_slice()),
             format,
             selector,
             dest,
@@ -1263,6 +1334,14 @@ where
                     if let Ok(r) = Rerouted::prepare(url, platform).await {
                         crate::cache_node::mark_broken();
                         rerouted = Some(r);
+                        continue;
+                    }
+                }
+                if let (None, Some(access)) = (&page, access) {
+                    if is_page_refusal(&e) {
+                        clear_attempt(dest);
+                        on_progress(0.0, "Retrying as the page", None);
+                        page = Some(PageArgs::prepare(access));
                         continue;
                     }
                 }
@@ -1341,6 +1420,7 @@ fn video_format_fallbacks(quality: Option<u32>, codec: Codec) -> Vec<String> {
 async fn download_once<F>(
     url: &str,
     info_json: Option<&std::path::Path>,
+    page_args: &[String],
     format: &str,
     selector: &str,
     dest: &PathBuf,
@@ -1354,6 +1434,7 @@ where
     let mut cmd = base_command(ytdlp_path());
     cmd.args(js_runtime_args());
     cmd.args(platform_args(platform));
+    cmd.args(page_args);
 
     if format == "mp3" {
         // yt-dlp's own post-processing extracts and re-encodes the audio with
@@ -1656,7 +1737,7 @@ mod tests {
                 let shown = shown.expect("both codecs exist at this height") as f64;
                 let dest = dir.join(format!("{codec:?}-{height}.mp4"));
                 let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
-                download_to_path(url, "mp4", Some(height), codec, &dest, yt, rx, |_, _, _| {})
+                download_to_path(url, "mp4", Some(height), codec, &dest, yt, None, rx, |_, _, _| {})
                     .await
                     .unwrap_or_else(|e| panic!("{codec:?} {height}p failed: {e}"));
                 let size = std::fs::metadata(&dest).unwrap().len() as f64;
@@ -1674,7 +1755,7 @@ mod tests {
         // No height asked for (what a playlist sends) still lands on H.264.
         let dest = dir.join("best.mp4");
         let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
-        download_to_path(url, "mp4", None, Codec::default(), &dest, yt, rx, |_, _, _| {})
+        download_to_path(url, "mp4", None, Codec::default(), &dest, yt, None, rx, |_, _, _| {})
             .await
             .expect("an unconstrained download works");
         assert!(codec_inside(&dest).contains("Video: h264"));
@@ -1711,6 +1792,7 @@ mod tests {
                 Codec::default(),
                 &dest,
                 crate::platform::Platform::YouTube,
+                None,
                 rx,
                 |_, stage, transfer| {
                     // "Saved" carries the finished file's size, which a merge
@@ -1756,6 +1838,7 @@ mod tests {
             Codec::default(),
             &kept,
             crate::platform::Platform::YouTube,
+            None,
             rx,
             |_, _, _| {},
         )

@@ -10,8 +10,12 @@
   height: 100vh;
   overflow: hidden;
   background: var(--bg);
-  /* Undecorated window: without this the app has no edge at all
-     against a dark desktop. */
+}
+
+/* Undecorated window: without this the app has no edge at all against a
+   dark desktop. Not on Windows, which draws its own edge and, on 11, rounds
+   the corners: a square line inside that curve left a notch in each one. */
+.page-edged {
   border: 1px solid var(--border);
 }
 
