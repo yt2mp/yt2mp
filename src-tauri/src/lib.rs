@@ -14,6 +14,7 @@ mod quota;
 mod platform;
 mod scan;
 mod settings;
+mod sponsor;
 mod spotify;
 mod tabs;
 mod tools;
@@ -94,6 +95,22 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
 /// A Spotify song becomes its YouTube Music match, dressed in Spotify's own
 /// name, artists and cover. An album or playlist becomes a list of Spotify
 /// song links, each matched when it is opened or downloaded.
+/// One link of several pasted at once: see `ytdlp::brief`. YouTube is read
+/// without its format work, which is the slow part and not needed for a row.
+#[tauri::command]
+async fn link_brief(url: String) -> Result<Vec<ytdlp::PlaylistEntry>, String> {
+    let Some(detected) = platform::detect(&url) else {
+        return Err("That doesn't look like a link.".into());
+    };
+    let read_as = match detected {
+        platform::Platform::YouTube => platform::Platform::Other,
+        other => other,
+    };
+    ytdlp::brief(&url, read_as)
+        .await
+        .map_err(|e| platform::explain_error(&e, detected))
+}
+
 async fn spotify_info(url: &str) -> Result<InfoResult, String> {
     let link = spotify::resolve(url).await?;
     if link.kind != spotify::Kind::Track {
@@ -107,6 +124,7 @@ async fn spotify_info(url: &str) -> Result<InfoResult, String> {
                 url: t.url(),
                 duration: t.duration,
                 uploader: t.artist_line(),
+                thumbnail: t.cover.clone().unwrap_or_default(),
             })
             .collect();
         return Ok(InfoResult::Playlist {
@@ -500,7 +518,7 @@ async fn scan_page_quick(url: String) -> Result<Vec<scan::Found>, String> {
         return Err("That doesn't look like a link. Paste a page address.".into());
     }
 
-    Ok(scan::quick(clean).await)
+    scan::quick(clean).await
 }
 
 /// Every picture on a page, in page order. The page is fetched from outside
@@ -547,7 +565,9 @@ async fn save_text(app: AppHandle, folder: String, name: String, content: String
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Saves one subtitle track as an .srt next to the other extras.
+/// Saves subtitle tracks as .srt next to the other extras: one language, or
+/// several with commas between. `auto` lets machine-made ones stand in for a
+/// language nobody wrote.
 #[tauri::command]
 async fn save_subs(
     app: AppHandle,
@@ -561,9 +581,19 @@ async fn save_subs(
     };
     let platform = platform::detect(url.trim()).ok_or("That doesn't look like a link.")?;
     let dir = root.join(safe_name(&folder));
-    let args = vec![
+    let wanted = lang.split(',').count();
+    let mut args = ytdlp::ffmpeg_location_args();
+    if auto {
+        args.push("--write-auto-subs".into());
+    }
+    args.extend([
         "--skip-download".into(),
-        if auto { "--write-auto-subs" } else { "--write-subs" }.into(),
+        "--write-subs".into(),
+        // One language refused must not lose the rest, and asking for forty
+        // in one breath is what gets them refused.
+        "--ignore-errors".into(),
+        "--sleep-subtitles".into(),
+        "1".into(),
         "--sub-langs".into(),
         lang,
         "--convert-subs".into(),
@@ -573,8 +603,16 @@ async fn save_subs(
         "-o".into(),
         format!("{}/%(title).100B.%(ext)s", dir.to_string_lossy()),
         url,
-    ];
-    ytdlp::run_ytdlp(args, platform).await?;
+    ]);
+    let time = std::time::Duration::from_secs(60 + 5 * wanted as u64);
+    let out = ytdlp::run_ytdlp_within(args, platform, time).await?;
+    let saved = out.matches("Writing video subtitles to").count();
+    if saved < wanted {
+        return Err(match saved {
+            0 => "The site didn't hand over the subtitles. Try again in a minute.".into(),
+            _ => format!("Saved {saved} of {wanted}. The site held back the rest, try again in a minute."),
+        });
+    }
     Ok(dir.to_string_lossy().into_owned())
 }
 
@@ -674,7 +712,7 @@ async fn scan_page_deep(url: String) -> Result<Vec<scan::Found>, String> {
     }
 
     let deep = scan::deep(clean).await?;
-    Ok(scan::merge(scan::quick(clean).await, deep))
+    Ok(scan::merge(scan::quick(clean).await.unwrap_or_default(), deep))
 }
 
 /// One picked file: either something convertible, or a named reason it is not.
@@ -840,6 +878,8 @@ async fn start_download(
     title: String,
     into_dir: Option<String>,
     page: Option<String>,
+    subfolder: Option<String>,
+    skip_sponsors: Option<bool>,
 ) -> Result<String, String> {
     let Some(mut detected) = platform::detect(&url) else {
         return Err("That doesn't look like a link.".into());
@@ -853,12 +893,11 @@ async fn start_download(
     } else {
         url
     };
-    if format != "mp3" && format != "mp4" {
-        return Err("Format must be mp3 or mp4.".into());
+    if !["mp3", "mp4", "m4a", "opus"].contains(&format.as_str()) {
+        return Err("Format must be mp3, mp4, m4a or opus.".into());
     }
 
-    let ext = if format == "mp3" { "mp3" } else { "mp4" };
-    let default_name = format!("{}.{}", branded(&safe_file_name(&title)), ext);
+    let default_name = format!("{}.{}", branded(&safe_file_name(&title)), format);
 
     // `into_dir` is the whole-playlist path: the folder was chosen once, up
     // front, so each track saves without a dialog. Asking per track would mean
@@ -879,6 +918,17 @@ async fn start_download(
             Some(dir) => dir,
             None => return Err("Save cancelled".into()),
         },
+    };
+    // "A folder per channel": the name is cleaned like a file name, so it can
+    // never climb out of the download folder.
+    let dir = match subfolder.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => {
+            let sub = dir.join(safe_file_name(name));
+            std::fs::create_dir_all(&sub)
+                .map_err(|e| format!("Could not make the folder {}: {e}", sub.display()))?;
+            sub
+        }
+        None => dir,
     };
     let claim = Claim::new(&dir.join(&default_name));
     let dest = claim.path.clone();
@@ -911,6 +961,7 @@ async fn start_download(
         &dest,
         detected,
         access.as_ref(),
+        skip_sponsors.unwrap_or(false),
         rx,
         |percent, stage, transfer| {
             let _ = app.emit(
@@ -1211,7 +1262,11 @@ fn app_version(app: AppHandle) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let started = std::time::SystemTime::now();
     tauri::Builder::default()
+        // First, as its docs ask: a second start ends here and only brings
+        // the running window forward, out of the tray if it was there.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1219,9 +1274,11 @@ pub fn run() {
         // version after an update installs.
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(Downloads::default())
         .manage(tabs::Tabs::default())
-        .setup(|app| {
+        .setup(move |app| {
             binaries::init(app.handle());
             groq::init(
                 app.handle().path().resource_dir().ok(),
@@ -1232,11 +1289,24 @@ pub fn run() {
             groq::set_app(app.handle().clone());
             clear_convert_workspace(app.handle());
             ytdlp::clear_cookie_files();
+            if let Some(dir) = settings::download_dir() {
+                std::thread::spawn(move || ytdlp::clear_partials(&dir, started));
+            }
             fit_window_to_screen(app.handle());
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && IN_TRAY.load(std::sync::atomic::Ordering::Relaxed) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            set_tray,
             fetch_info,
+            link_brief,
             start_download,
             download_folder,
             pick_media_files,
@@ -1275,11 +1345,81 @@ pub fn run() {
             tabs::tab_navigate,
             tabs::tab_go,
             tabs::tab_scan,
+            tabs::tab_locked,
             tabs::tab_images,
             tabs::clear_browsing_data
         ])
         .run(tauri::generate_context!())
         .expect("error while running yt2mp");
+}
+
+/// Whether closing the window hides it instead ("Keep running when closed").
+static IN_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Puts the icon beside the clock, or takes it away. The window only hides
+/// on close once the icon is really there, so it can never get lost.
+#[tauri::command]
+fn set_tray(app: AppHandle, on: bool) -> Result<(), String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    #[cfg(windows)]
+    {
+        use tauri::menu::{Menu, MenuItem};
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+        const ID: &str = "main";
+
+        if !on {
+            IN_TRAY.store(false, Relaxed);
+            app.remove_tray_by_id(ID);
+            return Ok(());
+        }
+        if app.tray_by_id(ID).is_none() {
+            let build = || -> tauri::Result<()> {
+                let open = MenuItem::with_id(&app, "open", "Open yt2mp", true, None::<&str>)?;
+                let quit = MenuItem::with_id(&app, "quit", "Quit", true, None::<&str>)?;
+                let mut tray = TrayIconBuilder::with_id(ID)
+                    .tooltip("yt2mp")
+                    .menu(&Menu::with_items(&app, &[&open, &quit])?)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "open" => show_main(app),
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            show_main(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    tray = tray.icon(icon.clone());
+                }
+                tray.build(&app)?;
+                Ok(())
+            };
+            build().map_err(|e| format!("The icon beside the clock could not be added: {e}"))?;
+        }
+        IN_TRAY.store(true, Relaxed);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, on);
+        IN_TRAY.store(false, Relaxed);
+        Err("Only Windows has this for now.".into())
+    }
 }
 
 #[cfg(test)]
@@ -1359,5 +1499,8 @@ mod tests {
     #[test]
     fn empty_title_falls_back_to_timestamp() {
         assert!(safe_file_name("///").starts_with("yt2mp-"));
+        // A channel folder can never climb out of the download folder.
+        assert!(safe_file_name("../..").starts_with("yt2mp-"));
+        assert_eq!(safe_file_name("..\\Windows"), "..Windows");
     }
 }

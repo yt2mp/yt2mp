@@ -42,6 +42,8 @@ type Phase =
   | { at: "idle" }
   | { at: "searching"; left: string[] }
   | { at: "done" }
+  /** Nothing to take, because the site locks its player (DRM). */
+  | { at: "locked" }
   | { at: "error"; message: string };
 
 /// One result, plus whatever has happened to it since.
@@ -91,14 +93,11 @@ function originLabel(found: Found): string {
 }
 
 interface ScanPanelProps {
-  /// Raised while a download from this screen is running, so the app blocks
-  /// tab switching the same way it does everywhere else.
-  onBusyChange: (busy: boolean) => void;
   /// Read this open browser tab instead of a typed address.
   live?: { id: string; n: number } | null;
 }
 
-export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
+export default function ScanPanel({ live }: ScanPanelProps) {
   const [url, setUrl] = useState("");
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const [items, setItems] = useState<Item[]>([]);
@@ -112,14 +111,8 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
     );
   }
 
-  // Derived from the rows, not set around each download: with two running,
-  // the first to finish used to clear the flag while the second was still
-  // going, and switching tabs then hid its Stop button.
+  // A new search replaces the rows, and a running one's Cancel with them.
   const downloading = items.some((i) => i.running);
-  useEffect(() => {
-    onBusyChange(downloading);
-  }, [downloading, onBusyChange]);
-  useEffect(() => () => onBusyChange(false), [onBusyChange]);
 
   /// Every pass at once; rows are added as each answers, the page's own
   /// players ahead of links.
@@ -165,6 +158,11 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
     );
 
     if (me !== run.current) return;
+    // "(DRM)" is how Rust words it (platform.rs), whichever pass hit it.
+    if (seen.size === 0 && errors.some((e) => e.includes("(DRM)"))) {
+      setPhase({ at: "locked" });
+      return;
+    }
     // Only when every pass failed is it an error; one empty answer among
     // several is just that technique finding nothing.
     setPhase(
@@ -220,6 +218,7 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
         format,
         title: item.found.title,
         page: item.page || undefined,
+        uploader: item.found.uploader || undefined,
       });
       patch(item.found.url, {
         running: false,
@@ -290,6 +289,16 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
 
       {phase.at === "error" ? <ErrorNote message={phase.message} /> : null}
 
+      {phase.at === "locked" ? (
+        <div className="scan-empty">
+          <p className="scan-wait-title">This video is protected.</p>
+          <p className="scan-wait-sub">
+            The site locks it with copy protection (DRM), like Netflix does, so it can only be
+            watched there. Searching again won't change that.
+          </p>
+        </div>
+      ) : null}
+
       {phase.at === "done" && items.length === 0 ? (
         <div className="scan-empty">
           <p className="scan-wait-title">No videos found on that page.</p>
@@ -333,6 +342,7 @@ export default function ScanPanel({ onBusyChange, live }: ScanPanelProps) {
               <DownloadRow
                 key={item.found.url}
                 label={item.found.title}
+                thumb={item.found.thumbnail}
                 tags={item.found.site ? [item.found.site] : []}
                 sub={[
                   originLabel(item.found),

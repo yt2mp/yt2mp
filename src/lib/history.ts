@@ -2,7 +2,7 @@
 // re-download a past item quickly (the source URL, chosen format/quality)
 // plus what's needed to display it (title, thumbnail).
 
-import type { Platform } from "./api";
+import type { DownloadFormat, Platform } from "./api";
 import { loadPrefs } from "./prefs";
 
 export interface HistoryItem {
@@ -11,7 +11,7 @@ export interface HistoryItem {
   url: string;
   title: string;
   thumbnail: string;
-  format: "mp3" | "mp4";
+  format: DownloadFormat;
   quality?: number;
   at: number; // epoch ms
   /** Optional: items saved before multi-platform support have no platform. */
@@ -19,6 +19,10 @@ export interface HistoryItem {
 }
 
 const KEY = "yt2mp.history.v1";
+
+/** Raised on the window after every change, so the History tab follows
+ *  downloads that finish while another screen is open. */
+export const HISTORY_CHANGED = "yt2mp:history";
 
 export function loadHistory(): HistoryItem[] {
   try {
@@ -40,6 +44,7 @@ function save(items: HistoryItem[]) {
   } catch {
     // storage full or unavailable — history is best-effort
   }
+  window.dispatchEvent(new Event(HISTORY_CHANGED));
 }
 
 export function addHistory(entry: Omit<HistoryItem, "id" | "at">): HistoryItem[] {

@@ -28,7 +28,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { GitHubLogo } from "@/components/BrandLogos";
 import { orderedTabs, TABS } from "@/components/SourceRail";
 import { clearHistory } from "@/lib/history";
-import { clearBrowsingData } from "@/lib/browser";
+import { BROWSER, clearBrowsingData } from "@/lib/browser";
 import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
 import { useIconSet } from "@/lib/iconSet";
 import { iconFromFile } from "@/lib/iconImage";
@@ -809,6 +809,82 @@ export default function SettingsPanel({
                     label="Show the file when done"
                   />
                 </div>
+
+                <div className="prefs-field">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">A folder per channel</span>
+                    <span className="prefs-field-hint">
+                      Saves each download into a folder named after its channel or uploader.
+                    </span>
+                  </div>
+                  <Toggle
+                    on={prefs.folderByChannel}
+                    onChange={(v) => setPref({ folderByChannel: v })}
+                    label="Save into a folder per channel"
+                  />
+                </div>
+
+                <div className="prefs-field">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Notify when downloads finish</span>
+                    <span className="prefs-field-hint">
+                      A Windows notice, only while yt2mp is in the background.
+                    </span>
+                  </div>
+                  <Toggle
+                    on={prefs.notifyWhenDone}
+                    onChange={(v) => setPref({ notifyWhenDone: v })}
+                    label="Notify when downloads finish"
+                  />
+                </div>
+
+                <div className="prefs-field">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Offer copied links</span>
+                    <span className="prefs-field-hint">
+                      Coming back to yt2mp with a link copied offers to fetch it. The clipboard
+                      is read on this computer only.
+                    </span>
+                  </div>
+                  <Toggle
+                    on={prefs.offerClipboard}
+                    onChange={(v) => setPref({ offerClipboard: v })}
+                    label="Offer copied links"
+                  />
+                </div>
+
+                <div className="prefs-field">
+                  <div className="prefs-field-text">
+                    <span className="prefs-field-name">Skip sponsors</span>
+                    <span className="prefs-field-hint">
+                      YouTube only. Cuts out ads read by the creator, intros and "subscribe"
+                      reminders that viewers marked on SponsorBlock. Asks that site with a
+                      few letters of a scrambled code, never the link.
+                    </span>
+                  </div>
+                  <Toggle
+                    on={prefs.skipSponsors}
+                    onChange={(v) => setPref({ skipSponsors: v })}
+                    label="Skip sponsors in YouTube downloads"
+                  />
+                </div>
+
+                {BROWSER ? (
+                  <div className="prefs-field">
+                    <div className="prefs-field-text">
+                      <span className="prefs-field-name">Keep running when closed</span>
+                      <span className="prefs-field-hint">
+                        Closing the window leaves yt2mp beside the clock and downloads go on.
+                        Right-click its icon there to quit.
+                      </span>
+                    </div>
+                    <Toggle
+                      on={prefs.closeToTray}
+                      onChange={(v) => setPref({ closeToTray: v })}
+                      label="Keep running when the window is closed"
+                    />
+                  </div>
+                ) : null}
               </>
             ) : null}
 

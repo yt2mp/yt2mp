@@ -151,6 +151,9 @@ pub fn is_collection(url: &str, platform: Platform) -> bool {
     }
 }
 
+/// Copy protection. Find looks for the "(DRM)" in it.
+pub const LOCKED: &str = "This video is protected by the site (DRM), so it can't be downloaded.";
+
 /// Turns yt-dlp's extractor errors into something a user can act on.
 ///
 /// yt-dlp's messages are written for a CLI audience ("Unable to download
@@ -175,6 +178,10 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
     } else {
         errors.join("\n").to_ascii_lowercase()
     };
+
+    if lower.contains("drm protect") {
+        return LOCKED.into();
+    }
 
     // A handshake that failed even after moving to a fallback server (see
     // src/cache_node.rs). The raw text — "invalid session id (_ssl.c:1007)" —

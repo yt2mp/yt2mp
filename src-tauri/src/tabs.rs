@@ -38,6 +38,33 @@ static SNIFFED: Mutex<std::collections::BTreeMap<String, Vec<String>>> =
     Mutex::new(std::collections::BTreeMap::new());
 const SNIFF_CAP: usize = 200;
 
+/// What each tab showed to be copy-protected since its page last loaded:
+/// addresses of encrypted streams, and `PLAYER` for a player holding keys.
+static LOCKED: Mutex<std::collections::BTreeMap<String, Vec<String>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+#[cfg_attr(not(windows), allow(dead_code))]
+const PLAYER: &str = "player";
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lock(id: &str, what: String) {
+    LOCKED.lock().unwrap().entry(id.to_string()).or_default().push(what);
+}
+
+fn forget(id: &str) {
+    SNIFFED.lock().unwrap().remove(id);
+    LOCKED.lock().unwrap().remove(id);
+}
+
+/// Fails with the "protected" message when the page's player is locked, so
+/// Find can say that instead of "nothing here".
+#[tauri::command]
+pub async fn tab_locked(id: String) -> Result<(), String> {
+    match LOCKED.lock().unwrap().contains_key(&id) {
+        true => Err(crate::platform::LOCKED.into()),
+        false => Ok(()),
+    }
+}
+
 fn sniffed(id: &str) -> Vec<String> {
     SNIFFED.lock().unwrap().get(id).cloned().unwrap_or_default()
 }
@@ -305,7 +332,7 @@ fn popup<R: Runtime>(
 #[tauri::command]
 pub async fn tab_close<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     let label = label(&id)?;
-    SNIFFED.lock().unwrap().remove(&id);
+    forget(&id);
     if let Some(webview) = app.get_webview(&label) {
         webview.close().map_err(|e| e.to_string())?;
     }
@@ -447,7 +474,15 @@ pub async fn tab_scan<R: Runtime>(
         let mut page: crate::scan::LivePage = serde_json::from_str(&raw)
             .map_err(|_| "Couldn't read that page.".to_string())?;
         page.sniffed = sniffed(&id);
-        Ok(crate::scan::from_live(page, probe.unwrap_or(true)).await)
+        if page.locked {
+            lock(&id, PLAYER.into());
+        }
+        page.locked_urls = LOCKED.lock().unwrap().get(&id).cloned().unwrap_or_default();
+        let (found, locked) = crate::scan::from_live(page, probe.unwrap_or(true)).await;
+        if locked {
+            lock(&id, PLAYER.into());
+        }
+        Ok(found)
     }
     #[cfg(not(windows))]
     {
@@ -575,6 +610,7 @@ pub async fn tab_images<R: Runtime>(
 #[cfg(windows)]
 const CAPTURE_JS: &str = r#"(() => {
   const media = new Set(), frames = new Set(), html = [];
+  let locked = false;
   const add = (set, x) => { try { if (x && !/^(blob|data|javascript|about):/.test(x)) set.add(new URL(x, location.href).href); } catch (e) {} };
   const deep = (root, sel, out = []) => {
     root.querySelectorAll(sel).forEach(e => out.push(e));
@@ -582,7 +618,7 @@ const CAPTURE_JS: &str = r#"(() => {
     return out;
   };
   const grab = (doc, win) => {
-    deep(doc, 'video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); });
+    deep(doc, 'video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); locked ||= !!e.mediaKeys; });
     deep(doc, 'iframe,embed,object').forEach(f => add(frames, f.src || f.data));
     doc.querySelectorAll('meta[property^="og:video"],meta[name^="twitter:player"],meta[property^="twitter:player"],[itemprop="embedUrl"],[itemprop="contentUrl"]')
       .forEach(m => add(frames, m.content || m.href || m.src));
@@ -591,7 +627,7 @@ const CAPTURE_JS: &str = r#"(() => {
   };
   grab(document, window);
   document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) grab(f.contentDocument, f.contentWindow); } catch (e) {} });
-  return { page: location.href, title: document.title, media: [...media], frames: [...frames], html: html.join('\n').slice(0, 8000000) };
+  return { page: location.href, title: document.title, media: [...media], frames: [...frames], locked, html: html.join('\n').slice(0, 8000000) };
 })()"#;
 
 /// Runs once in Find's out-of-sight tab: plays every media element (muted)
@@ -817,6 +853,21 @@ mod win {
         read(&mut raw).is_ok() && raw.as_bool()
     }
 
+    /// Hands a response's text to `then` once it has arrived.
+    unsafe fn on_body(
+        response: &ICoreWebView2WebResourceResponseView,
+        then: impl FnOnce(&str) + 'static,
+    ) {
+        let _ = response.GetContent(&WebResourceResponseViewGetContentCompletedHandler::create(
+            Box::new(move |result, stream| {
+                if let (Ok(()), Some(stream)) = (result, stream) {
+                    then(&String::from_utf8_lossy(&read_upto(&stream, BODY_CAP)));
+                }
+                Ok(())
+            }),
+        ));
+    }
+
     unsafe fn hook<R: Runtime>(
         controller: ICoreWebView2Controller,
         app: AppHandle<R>,
@@ -867,6 +918,17 @@ mod win {
                             .GetHeader(windows::core::w!("content-type"), p)
                     });
                     if crate::scan::is_media_response(&url, &ct) {
+                        // The playlist itself says whether the stream is locked.
+                        if crate::scan::is_playlist_response(&url, &ct) {
+                            let (id, url) = (id.clone(), url.clone());
+                            if let Ok(response) = args.Response() {
+                                on_body(&response, move |body| {
+                                    if crate::scan::is_locked_playlist(body) {
+                                        super::lock(&id, url);
+                                    }
+                                });
+                            }
+                        }
                         super::remember(&id, [url]);
                         return Ok(());
                     }
@@ -880,20 +942,9 @@ mod win {
                     if text_like {
                         if let Ok(response) = args.Response() {
                             let id = id.clone();
-                            let _ = response.GetContent(
-                                &WebResourceResponseViewGetContentCompletedHandler::create(Box::new(
-                                    move |result, stream| {
-                                        if let (Ok(()), Some(stream)) = (result, stream) {
-                                            let body = read_upto(&stream, BODY_CAP);
-                                            super::remember(
-                                                &id,
-                                                crate::scan::media_urls_in(&String::from_utf8_lossy(&body)),
-                                            );
-                                        }
-                                        Ok(())
-                                    },
-                                )),
-                            );
+                            on_body(&response, move |body| {
+                                super::remember(&id, crate::scan::media_urls_in(body))
+                            });
                         }
                     }
                     Ok(())
@@ -908,7 +959,7 @@ mod win {
             core.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |sender, _| {
                     // A new page: what the last one played is not on this one.
-                    super::SNIFFED.lock().unwrap().remove(&id);
+                    super::forget(&id);
                     loading.set(true);
                     if let Some(core) = sender {
                         send(&core);

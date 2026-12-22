@@ -1,6 +1,6 @@
 [package]
 name = "yt2mp"
-version = "0.9.2"
+version = "0.9.3"
 description = "Ad-free YouTube to MP3/MP4 downloader"
 authors = ["Albis0"]
 license = "GPL-3.0-or-later"
@@ -19,12 +19,14 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # "unstable" is what lets one window hold more than one webview: the
 # built-in browser's tabs are child webviews of the main window.
-tauri = { version = "2", features = ["unstable"] }
+tauri = { version = "2.13", features = ["unstable"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 # Self-update: checks a signed manifest on the GitHub release and installs the
 # new build. tauri-plugin-process supplies the relaunch() that follows it.
-tauri-plugin-updater = "2"
+# No "zip" feature: it only unpacks updates in Tauri 1's zipped format, which
+# this app has never published.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls"] }
 tauri-plugin-process = "2"
 # Used for one thing: telling Windows from Linux, because only Windows can
 # install an update in place. See src/lib/updater.ts.
@@ -42,13 +44,23 @@ uuid = { version = "1", features = ["v4"] }
 dirs = "5"
 # Tab favicons arrive from WebView2 as PNG bytes and go to the UI as data URLs.
 base64 = "0.22"
+# The Windows notice when downloads finish while the window is away.
+tauri-plugin-notification = "2"
+# Reads a copied link when the window comes to the front.
+tauri-plugin-clipboard-manager = "2"
+# One window per user: with "keep running in the tray" on, opening yt2mp
+# again has to bring the hidden window back, not start a second copy.
+tauri-plugin-single-instance = "2"
 
 # The browser's tabs talk to WebView2 directly for what Tauri doesn't surface:
 # same-page address changes, back/forward state, favicons, shortcuts. Same
 # versions wry itself uses, so nothing is compiled twice.
 [target.'cfg(windows)'.dependencies]
-webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }
+webview2-com = "0.39"
+# The icon beside the clock. Linux would need a tray library many desktops
+# lack, so only Windows gets it.
+tauri = { version = "2.13", features = ["tray-icon"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [profile.release]
 # Size matters here: the whole point of leaving Electron was the download

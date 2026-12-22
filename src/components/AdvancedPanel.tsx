@@ -6,6 +6,7 @@ import {
   saveText,
   type VideoInfo,
 } from "@/lib/api";
+import { Select } from "@/components/ConvertSettings";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
 
 /// The extras of a video: its picture, description, tags, chapters and
@@ -52,7 +53,15 @@ function chapterText(info: VideoInfo): string {
   return info.details.chapters.map((c) => `${formatDuration(c.start)} ${c.title}`).join("\n");
 }
 
-export default function AdvancedPanel({ info }: { info: VideoInfo }) {
+/// `children` are the format choices most people never need, first in line
+/// because they are the reason to open this for those who do.
+export default function AdvancedPanel({
+  info,
+  children,
+}: {
+  info: VideoInfo;
+  children?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const d = info.details;
@@ -97,14 +106,24 @@ export default function AdvancedPanel({ info }: { info: VideoInfo }) {
     tags: ["TXT", "Everything above in one file"],
     run: (f) => saveText(f, "Info", sheet(info)),
   });
-  for (const s of d.subtitles) {
-    extras.push({
-      key: `sub-${s.code}`,
-      label: `Subtitles: ${s.name}`,
-      tags: ["SRT", ...(s.auto ? ["Auto"] : [])],
-      run: (f) => saveSubs(info.webpageUrl || "", f, s.code, s.auto),
-    });
-  }
+  // One row for every language: the picked one, or all of them together.
+  const subs = d.subtitles;
+  const [picked, setPicked] = useState(() => {
+    const own = navigator.language.split("-")[0];
+    const speaks = (l: string) => subs.find((s) => s.code.split("-")[0] === l)?.code;
+    return speaks(own) ?? speaks("en") ?? subs[0]?.code ?? "";
+  });
+  const subsExtra = (key: string, codes: typeof subs): Extra => ({
+    key,
+    label: "Subtitles",
+    tags: ["SRT"],
+    run: (f) =>
+      saveSubs(info.webpageUrl, f, codes.map((s) => s.code).join(","), codes.some((s) => s.auto)),
+  });
+  const oneSub = subsExtra(`sub-${picked}`, subs.filter((s) => s.code === picked));
+  const allSubs = subsExtra("sub-all", subs);
+  // The row shows whichever of the two was asked for last.
+  const [subRow, setSubRow] = useState("");
 
   async function save(x: Extra) {
     setRows((r) => ({ ...r, [x.key]: { at: "running", progress: { percent: 0, stage: "Saving" } } }));
@@ -121,7 +140,9 @@ export default function AdvancedPanel({ info }: { info: VideoInfo }) {
   }
 
   async function saveAll() {
-    for (const x of extras) if (rows[x.key]?.at !== "done") await save(x);
+    if (subs.length > 0) setSubRow(allSubs.key);
+    for (const x of subs.length > 0 ? [...extras, allSubs] : extras)
+      if (rows[x.key]?.at !== "done") await save(x);
   }
 
   const busy = Object.values(rows).some((r) => r.at === "running");
@@ -148,6 +169,7 @@ export default function AdvancedPanel({ info }: { info: VideoInfo }) {
 
       {open ? (
         <div className="adv-body">
+          {children}
           {meta.length > 0 ? <p className="adv-meta">{meta.join(" · ")}</p> : null}
           {d.tags.length > 0 ? (
             <ul className="adv-tags" aria-label="Tags">
@@ -177,6 +199,47 @@ export default function AdvancedPanel({ info }: { info: VideoInfo }) {
                 locked={busy}
               />
             ))}
+            {subs.length > 0 ? (
+              <DownloadRow
+                label="Subtitles"
+                state={rows[subRow] ?? { at: "idle" }}
+                onStart={() => {
+                  // A failed "all" is tried again as "all".
+                  const x = subRow === allSubs.key ? allSubs : oneSub;
+                  setSubRow(x.key);
+                  void save(x);
+                }}
+                onCancel={() => {}}
+                locked={busy}
+                control={
+                  <>
+                    <Select
+                      ariaLabel="Subtitle language"
+                      value={picked}
+                      onChange={(code) => {
+                        setPicked(code);
+                        setSubRow("");
+                      }}
+                      options={subs.map((s) => [s.code, s.name])}
+                      disabled={busy}
+                    />
+                    {subs.length > 1 ? (
+                      <button
+                        type="button"
+                        className="scan-deeper-btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setSubRow(allSubs.key);
+                          void save(allSubs);
+                        }}
+                      >
+                        Download all {subs.length}
+                      </button>
+                    ) : null}
+                  </>
+                }
+              />
+            ) : null}
           </div>
         </div>
       ) : null}

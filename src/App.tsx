@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import {
   fetchInfo,
+  linkBrief,
   onAiLimit,
   onDownloadProgress,
   revealFile,
+  setTray,
   startDownload,
   stopDownload,
   type DownloadCodec,
   type DownloadFormat,
   type DownloadProgress,
   type Mode,
-  type Platform,
+  type PlaylistEntry,
   type PlaylistInfo,
   type VideoInfo,
 } from "@/lib/api";
 import {
-  addHistory,
+  HISTORY_CHANGED,
   clearHistory,
   loadHistory,
   removeHistory,
@@ -42,6 +44,7 @@ import { toolsStatus, type ToolsStatus } from "@/lib/api";
 import { tabForUrl, type DownloadTarget } from "@/lib/sources";
 import {
   activate as activateTab,
+  BROWSER,
   closeTab,
   cycle as cycleTabs,
   focusAddress,
@@ -53,17 +56,6 @@ import {
   useBrowser,
   type KeyName,
 } from "@/lib/browser";
-import { platform } from "@tauri-apps/plugin-os";
-
-/// The built-in browser runs on WebView2's child webviews, which are
-/// Windows-only for now. Elsewhere the title bar keeps the plain app name.
-const BROWSER = (() => {
-  try {
-    return platform() === "windows";
-  } catch {
-    return false;
-  }
-})();
 
 /// The browser's shortcuts, read from a key press in the app's own window.
 /// A press inside a page is read in Rust (tabs.rs) and arrives as a name.
@@ -79,9 +71,12 @@ function shortcutOf(e: KeyboardEvent): KeyName | null {
   return null;
 }
 import { look } from "@/lib/updater";
+import { linksIn } from "@/lib/links";
+import { takeUnfinished, useTransferring } from "@/lib/queue";
+import DownloadsButton from "@/components/DownloadsPanel";
 import { offerUpdate } from "@/lib/updateFlow";
 import { loadPrefs, usePrefs } from "@/lib/prefs";
-import { toast } from "@/lib/toast";
+import { dismissToast, toast } from "@/lib/toast";
 import {
   apply as applyTheme,
   loadPref,
@@ -119,13 +114,13 @@ const AI_LOADING_PHRASES = [
 /// takes. The rail already names the source; this says what to do with it,
 /// which is the question someone opening the app actually has.
 const TAB_LEADS: Record<TabId, string> = {
-  youtube: "Paste a video or playlist link to pull the audio or the video.",
+  youtube: "Paste a video or playlist link, or several links at once, to pull the audio or the video.",
   spotify: "Paste a song, album or playlist link. It downloads from YouTube Music.",
   tiktok: "Paste a TikTok link to save the clip.",
   instagram: "Paste a reel or post link to save it.",
   twitter: "Paste a post link to save the video in it.",
   twitch: "Paste a VOD or clip link to save it.",
-  other: "Paste a link from almost any video site.",
+  other: "Paste a link from almost any video site, or several at once.",
   ai: "Describe what you're after and yt2mp finds it on YouTube.",
   convert: "Turn a video, song or picture into another format.",
   scan: "Paste a page address to find the videos on it.",
@@ -209,11 +204,9 @@ export default function App() {
   // Kept apart from `converting` so the message names the right thing: the
   // scanner used to share that flag, and told people to finish a
   // "conversion" while they were downloading.
-  const [scanBusy, setScanBusy] = useState(false);
   // Set by the browser's Download button on a page no source recognises: the
   // scan screen then reads that tab. `n` makes a repeat of the same tab count.
   const [liveScan, setLiveScan] = useState<{ id: string; n: number } | null>(null);
-  const [playlistBusy, setPlaylistBusy] = useState(false);
 
   // A web page in front covers the app's own screen, which stays mounted
   // underneath so a running download or conversion keeps its row.
@@ -225,8 +218,31 @@ export default function App() {
   const mode: Mode = tab === "ai" ? "ai" : "link";
 
   useEffect(() => {
-    setHistory(loadHistory());
+    const read = () => setHistory(loadHistory());
+    read();
+    window.addEventListener(HISTORY_CHANGED, read);
+    return () => window.removeEventListener(HISTORY_CHANGED, read);
   }, []);
+
+  // Downloads the last run was closed in the middle of go back in the line.
+  const ready = tools?.ready ?? false;
+  useEffect(() => {
+    if (!ready) return;
+    const left = takeUnfinished();
+    if (left.length === 0) return;
+    for (const args of left) startDownload({ ...args, id: crypto.randomUUID() }).catch(() => {});
+    toast({
+      id: "resumed",
+      tone: "info",
+      title: `Picking up ${left.length} unfinished ${left.length === 1 ? "download" : "downloads"}`,
+      body: "They're in the Downloads list at the top.",
+    });
+  }, [ready]);
+
+  const { closeToTray } = usePrefs();
+  useEffect(() => {
+    if (BROWSER) setTray(closeToTray).catch(() => {});
+  }, [closeToTray]);
 
   // Are the external binaries there? On a fresh install they are not, and the
   // first-run screen takes over until they are.
@@ -321,6 +337,13 @@ export default function App() {
     setDownloads({});
     if (!clean) return;
 
+    // Several links make one list, downloaded the way a playlist is.
+    const links = targetMode === "ai" ? [] : linksIn(clean);
+    if (links.length > 1) {
+      loadLinks(links, targetMode);
+      return;
+    }
+
     setLoading(true);
     setLoadingPhrase(0);
 
@@ -348,12 +371,52 @@ export default function App() {
     }
   }
 
+  /// Shows the list at once, each row under its address, and fills in titles
+  /// as the links answer, six at a time. Rows are read without their formats
+  /// (about 3 s a link instead of 10-25 s); a row works those out when it is
+  /// downloaded. A link that is itself a playlist or album opens out into its
+  /// tracks. Spotify goes the long way: yt-dlp cannot read it.
+  function loadLinks(links: string[], targetMode: Mode) {
+    const id = `links-${Date.now()}`;
+    setPlaylist({
+      id,
+      title: `${links.length} links`,
+      entries: links.map((url) => ({ id: url, title: url, url, duration: 0, uploader: "", thumbnail: "" })),
+    });
+    const fill = (url: string, entries: (e: PlaylistEntry) => PlaylistEntry[]) =>
+      setPlaylist((p) =>
+        p?.id === id ? { ...p, entries: p.entries.flatMap((e) => (e.url === url ? entries(e) : [e])) } : p
+      );
+    let next = 0;
+    const worker = async () => {
+      while (next < links.length) {
+        const url = links[next++];
+        try {
+          if (tabForUrl(url) === "spotify") {
+            const data = await fetchInfo(url, targetMode);
+            fill(url, (e) =>
+              data.kind === "video"
+                ? [{ ...e, title: data.video.title, duration: data.video.duration, uploader: data.video.uploader }]
+                : data.playlist.entries
+            );
+          } else {
+            const rows = await linkBrief(url);
+            fill(url, (e) => (rows.length === 1 ? [{ ...rows[0], id: e.id, url: rows[0].url || e.url }] : rows));
+          }
+        } catch (err) {
+          fill(url, (e) => [{ ...e, uploader: typeof err === "string" ? err : "Couldn't read this link." }]);
+        }
+      }
+    };
+    for (let i = 0; i < 6; i++) void worker();
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     // Fetching clears the board, the same as switching tabs does, and a
     // running download's Stop button goes with it: the transfer carries on
     // in the background with nothing on screen to stop it.
-    if (downloadInProgress) {
+    if (converting) {
       waitForDownload("fetching another link");
       return;
     }
@@ -365,11 +428,8 @@ export default function App() {
   /// update (which would kill the transfer outright). A local conversion
   /// counts for both reasons, so it is folded in here rather than checked
   /// separately at each call site.
-  const downloadInProgress =
-    converting ||
-    scanBusy ||
-    playlistBusy ||
-    Object.values(downloads).some((d) => !d.done && !d.error && !d.stopped);
+  const transferring = useTransferring();
+  const downloadInProgress = converting || transferring;
 
   // The update toast outlives this render, so it asks through a ref.
   const busyRef = useRef(downloadInProgress);
@@ -393,7 +453,7 @@ export default function App() {
     // shows, so clearing the board while one is going would hide a live
     // transfer with no way to get back to its Stop button. Leaving the tab is
     // allowed; wiping the evidence is not.
-    if (downloadInProgress) {
+    if (converting) {
       waitForDownload("switching tabs");
       return;
     }
@@ -452,9 +512,11 @@ export default function App() {
       },
     }));
 
-    const unsubscribe = onDownloadProgress(id, (progress) =>
-      setDownloads((d) => (d[key] ? { ...d, [key]: { ...d[key], progress } } : d))
-    );
+    // Only this download's own row: after a tab switch or a new fetch the
+    // board is someone else's, and the download goes on in the line.
+    const mine = (change: (row: ActiveDownload) => ActiveDownload) =>
+      setDownloads((d) => (d[key]?.id === id ? { ...d, [key]: change(d[key]) } : d));
+    const unsubscribe = onDownloadProgress(id, (progress) => mine((row) => ({ ...row, progress })));
 
     try {
       const filePath = await startDownload({
@@ -464,32 +526,21 @@ export default function App() {
         quality,
         codec,
         title: info.title,
-      });
-      setDownloads((d) => ({ ...d, [key]: { ...d[key], done: true, filePath } }));
-      if (loadPrefs().openWhenDone) revealFile(filePath).catch(() => {});
-      setHistory(
-        addHistory({
+        uploader: info.uploader,
+        record: {
           videoId: info.id,
           // A Spotify song replays from its Spotify link, so it lands back
           // on the Spotify tab and is matched afresh.
           url: info.sourceUrl ?? videoUrl,
-          title: info.title,
           thumbnail: info.thumbnail,
-          format,
-          quality,
           platform: info.platform,
-        })
-      );
+        },
+      });
+      mine((row) => ({ ...row, done: true, filePath }));
+      if (loadPrefs().openWhenDone) revealFile(filePath).catch(() => {});
     } catch (err) {
       const message = typeof err === "string" ? err : "Download failed.";
-      setDownloads((d) => ({
-        ...d,
-        [key]: {
-          ...d[key],
-          error: message,
-          stopped: message === "Download stopped",
-        },
-      }));
+      mine((row) => ({ ...row, error: message, stopped: message === "Download stopped" }));
     } finally {
       unsubscribe();
     }
@@ -503,7 +554,7 @@ export default function App() {
 
   function replayHistory(item: HistoryItem) {
     // Same reason as handleSubmit: this replaces whatever is on screen.
-    if (downloadInProgress) {
+    if (converting) {
       waitForDownload("fetching another link");
       return;
     }
@@ -523,7 +574,7 @@ export default function App() {
   function downloadFromPage(target: DownloadTarget) {
     activateTab(null);
     setSettingsOpen(false);
-    if (downloadInProgress) {
+    if (converting) {
       waitForDownload("fetching another link");
       return;
     }
@@ -541,18 +592,64 @@ export default function App() {
     loadInfo(target.url, "link");
   }
 
-  function handlePlaylistTrackDownloaded(
-    videoId: string,
-    trackUrl: string,
-    title: string,
-    thumbnail: string,
-    format: DownloadFormat,
-    platform: Platform
-  ) {
-    setHistory(
-      addHistory({ videoId, url: trackUrl, title, thumbnail, format, platform })
-    );
-  }
+  /// A link copied elsewhere, offered when the window comes back to the
+  /// front. Each copy is offered once, restarts included; one already in the
+  /// box is not.
+  const offerCopied = useRef<() => void>(() => {});
+  offerCopied.current = async () => {
+    if (!loadPrefs().offerClipboard || needsTools) return;
+    let text = "";
+    try {
+      const { readText } = await import("@tauri-apps/plugin-clipboard-manager");
+      text = (await readText()) ?? "";
+    } catch {
+      return; // Empty, or a picture: nothing to offer.
+    }
+    const links = linksIn(text.slice(0, 20000)).filter((l) => tabForUrl(l));
+    const key = links.join(" ");
+    if (!links.length || window.localStorage.getItem("yt2mp.offered") === key || url.includes(links[0])) return;
+    window.localStorage.setItem("yt2mp.offered", key);
+    toast({
+      id: "clipboard",
+      tone: "info",
+      title: links.length === 1 ? "Download the copied link?" : `Download the ${links.length} copied links?`,
+      body: links.length === 1 ? links[0] : links.slice(0, 2).join("\n") + (links.length > 2 ? "\n…" : ""),
+      sticky: true,
+      actions: [
+        {
+          label: "Fetch",
+          primary: true,
+          enter: true,
+          onClick: () => {
+            dismissToast("clipboard");
+            activateTab(null);
+            setSettingsOpen(false);
+            if (converting) {
+              waitForDownload("fetching another link");
+              return;
+            }
+            setTab(tabForUrl(links[0]) ?? "other");
+            setUrl(key);
+            setError(null);
+            setInfo(null);
+            setPlaylist(null);
+            setDownloads({});
+            loadInfo(key, "link");
+          },
+        },
+        { label: "Not now", onClick: () => dismissToast("clipboard") },
+      ],
+    });
+  };
+  useEffect(() => {
+    const onFocus = () => void offerCopied.current();
+    window.addEventListener("focus", onFocus);
+    const first = window.setTimeout(onFocus, 1500);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearTimeout(first);
+    };
+  }, []);
 
   // Before the tools exist there is nothing the app can actually do, so the
   // first-run screen replaces the UI rather than sitting on top of it. The
@@ -593,6 +690,7 @@ export default function App() {
               </span>
             </div>
           )}
+        <DownloadsButton onOpen={() => browsing && activateTab(null)} />
         <button
           type="button"
           className="chrome-btn"
@@ -692,7 +790,7 @@ export default function App() {
           {tab === "convert" ? (
             <ConvertPanel onBusyChange={setConverting} />
           ) : tab === "scan" ? (
-            <ScanPanel onBusyChange={setScanBusy} live={liveScan} />
+            <ScanPanel live={liveScan} />
           ) : tab === "images" ? (
             <ImagesPanel />
           ) : tab === "history" ? (
@@ -709,6 +807,15 @@ export default function App() {
               placeholder={TAB_PLACEHOLDERS[tab]}
               value={url}
               onChange={(e) => handleUrlChange(e.target.value)}
+              // A one-line box glues pasted lines together; the links are
+              // split here, while the line breaks are still in the clipboard.
+              onPaste={(e) => {
+                const links = tab === "ai" ? [] : linksIn(e.clipboardData.getData("text"));
+                if (links.length > 1) {
+                  e.preventDefault();
+                  handleUrlChange(links.join(" "));
+                }
+              }}
               className="url-input"
               autoFocus
               spellCheck={false}
@@ -759,11 +866,7 @@ export default function App() {
         ) : null}
 
         {playlist ? (
-          <PlaylistView
-            playlist={playlist}
-            onDownloaded={handlePlaylistTrackDownloaded}
-            onBusyChange={setPlaylistBusy}
-          />
+          <PlaylistView key={playlist.id} playlist={playlist} />
         ) : null}
       </main>
       )}

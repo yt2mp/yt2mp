@@ -2,7 +2,7 @@
 /// a failure with a way to try again. Shared by the launch check and the
 /// button in Settings, so both look and behave the same.
 
-import { install, openReleasePage, skipVersion, type Available } from "@/lib/updater";
+import { install, newest, openReleasePage, skipVersion, type Available } from "@/lib/updater";
 import { dismissToast, reason, toast } from "@/lib/toast";
 
 /// One card for the whole story, replaced in place as it moves along.
@@ -66,6 +66,8 @@ export async function installUpdate(
   }
 
   running = true;
+  toast({ id: CARD, tone: "info", title: "Looking for the newest version…", progress: null });
+  update = await newest(update);
   const show = (progress: number | null) =>
     toast({
       id: CARD,

@@ -87,6 +87,11 @@ the request needs:
   the cookies stay on your computer and go only to the site they belong to.
 - When a site refuses a video Find found, yt2mp asks again as the page would, with the
   sign-in you have for that site in the built-in browser. Those cookies go only to that site.
+- **Skip sponsors** (off until you turn it on) asks [SponsorBlock](https://sponsor.ajay.app)
+  which parts of a YouTube video are ads. It gets the first four characters of a scrambled
+  form of the video's id, which thousands of videos share, not the link.
+- A copied link is read from the clipboard on your computer to offer it, and goes nowhere
+  unless you press Fetch. Settings, Downloads turns it off.
 
 Downloads, history and settings are stored on your computer and nowhere else. The AI
 features have a small daily allowance on the shared keys (5 searches and 5 Spotify

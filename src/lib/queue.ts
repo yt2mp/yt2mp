@@ -1,0 +1,207 @@
+/// Every download in the app, from any screen, in one line: one transfer at a
+/// time, the rest waiting their turn. Kept outside React so a download goes on
+/// when the screen that started it is gone (another tab, a new fetch), and the
+/// title bar's Downloads list can still show and stop it.
+
+import { useSyncExternalStore } from "react";
+import { emit, listen } from "@tauri-apps/api/event";
+import type { DownloadProgress, StartDownloadArgs } from "@/lib/api";
+import { loadPrefs } from "@/lib/prefs";
+
+export type JobState = "waiting" | "running" | "done" | "failed" | "stopped";
+
+export interface Job extends StartDownloadArgs {
+  state: JobState;
+  progress: DownloadProgress;
+  filePath: string | null;
+  error: string | null;
+}
+
+/// One at a time: several transfers to the same site get the address
+/// throttled, and then every one of them fails instead of one.
+const AT_ONCE = 1;
+export const WAITING = "Waiting in line";
+
+let jobs: Job[] = [];
+const starts = new Map<string, () => void>();
+const cancels = new Map<string, () => void>();
+let running = 0;
+/// Finished since the last notice, for the one notice when the line empties.
+let finished: Job[] = [];
+const listeners = new Set<() => void>();
+
+/// The line survives the app closing: what was running or waiting is written
+/// down at every change and picked up again at the next start.
+const KEY = "yt2mp.queue.v1";
+let unfinished: StartDownloadArgs[] = (() => {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+})();
+
+function changed(next: Job[]) {
+  jobs = next;
+  for (const l of listeners) l();
+}
+
+function save() {
+  const live = jobs
+    .filter((j) => j.state === "waiting" || j.state === "running")
+    .map(({ state: _s, progress: _p, filePath: _f, error: _e, ...args }) => args);
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify([...unfinished, ...live]));
+  } catch {
+    // Storage full or blocked: the line then lasts as long as the window.
+  }
+}
+
+/// What the last run left undone, handed over once.
+export function takeUnfinished(): StartDownloadArgs[] {
+  const left = unfinished;
+  unfinished = [];
+  return left;
+}
+
+function set(id: string, change: Partial<Job>) {
+  changed(jobs.map((j) => (j.id === id ? { ...j, ...change } : j)));
+  if (change.state) save();
+}
+
+listen<{ id: string } & DownloadProgress>("download:progress", ({ payload }) => {
+  const job = jobs.find((j) => j.id === payload.id);
+  if (job?.state === "running") {
+    set(job.id, { progress: { percent: payload.percent, stage: payload.stage, transfer: payload.transfer } });
+  }
+}).catch(() => {});
+
+function pump() {
+  while (running < AT_ONCE) {
+    const next = jobs.find((j) => j.state === "waiting" && starts.has(j.id));
+    if (!next) break;
+    const go = starts.get(next.id)!;
+    starts.delete(next.id);
+    running++;
+    go();
+  }
+}
+
+/// Runs `start` when the download's turn comes. Until then the screen that
+/// asked hears "Waiting in line" as its progress, the same way it hears Rust.
+export function runQueued(
+  job: StartDownloadArgs,
+  start: () => Promise<string>
+): Promise<string> {
+  // The same song twice in a row is a double click or a run started again
+  // after leaving its screen, never a wish for "name (2).mp3".
+  if (jobs.some((j) => j.url === job.url && j.format === job.format && (j.state === "waiting" || j.state === "running"))) {
+    return Promise.reject("Already downloading");
+  }
+  changed([
+    ...jobs,
+    { ...job, state: "waiting", progress: { percent: 0, stage: WAITING }, filePath: null, error: null },
+  ]);
+  save();
+
+  return new Promise<string>((resolve, reject) => {
+    cancels.set(job.id, () => {
+      starts.delete(job.id);
+      cancels.delete(job.id);
+      set(job.id, { state: "stopped" });
+      reject("Download stopped");
+    });
+    starts.set(job.id, async () => {
+      cancels.delete(job.id);
+      set(job.id, { state: "running", progress: { percent: 0, stage: "Starting" } });
+      try {
+        const filePath = await start();
+        set(job.id, { state: "done", filePath, progress: { percent: 100, stage: "Saved" } });
+        resolve(filePath);
+      } catch (err) {
+        const error = typeof err === "string" ? err : "Download failed.";
+        set(job.id, {
+          state: error === "Download stopped" ? "stopped" : "failed",
+          error: error === "Download stopped" || error === "Save cancelled" ? null : error,
+        });
+        reject(err);
+      } finally {
+        running--;
+        const ended = jobs.find((j) => j.id === job.id);
+        if (ended) finished.push(ended);
+        pump();
+        if (running === 0 && !jobs.some((j) => j.state === "waiting")) void tellWhenAway();
+      }
+    });
+    pump();
+    // Said only when it really waits: sent after it started, the event would
+    // land after Rust's first one and stick "Waiting" on a running row.
+    if (starts.has(job.id)) void emit("download:progress", { id: job.id, percent: 0, stage: WAITING });
+  });
+}
+
+/// Takes a download out of the line before it starts. False once it runs:
+/// then Rust is the one to stop it.
+export function cancelQueued(id: string): boolean {
+  const cancel = cancels.get(id);
+  cancel?.();
+  return Boolean(cancel);
+}
+
+export function clearFinished() {
+  changed(jobs.filter((j) => j.state === "waiting" || j.state === "running"));
+}
+
+/// Takes one ended download off the list, when it is about to be tried again.
+export function forget(id: string) {
+  changed(jobs.filter((j) => j.id !== id));
+}
+
+/// A Windows notice when the line empties while the window is not in front:
+/// one for the batch, not one per song of a 40-song mix.
+async function tellWhenAway() {
+  const batch = finished;
+  finished = [];
+  if (document.hasFocus() || !loadPrefs().notifyWhenDone) return;
+  const saved = batch.filter((j) => j.state === "done");
+  const failed = batch.filter((j) => j.state === "failed");
+  if (saved.length === 0 && failed.length === 0) return;
+  try {
+    const n = await import("@tauri-apps/plugin-notification");
+    let allowed = await n.isPermissionGranted();
+    if (!allowed) allowed = (await n.requestPermission()) === "granted";
+    if (!allowed) return;
+    n.sendNotification({
+      title:
+        saved.length === 1 && failed.length === 0
+          ? "Download finished"
+          : `${saved.length} ${saved.length === 1 ? "download" : "downloads"} finished`,
+      body:
+        saved.length === 1 && failed.length === 0
+          ? saved[0].title
+          : failed.length > 0
+            ? `${failed.length} didn't download. Open yt2mp to see why.`
+            : saved.map((j) => j.title).slice(0, 3).join(", "),
+    });
+  } catch {
+    // No notice is no loss: the list in the window says the same.
+  }
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useJobs(): Job[] {
+  return useSyncExternalStore(subscribe, () => jobs);
+}
+
+/// True while anything is running or waiting. A plain yes or no, so whoever
+/// only asks this is not redrawn at every percent.
+export function useTransferring(): boolean {
+  return useSyncExternalStore(subscribe, () =>
+    jobs.some((j) => j.state === "waiting" || j.state === "running")
+  );
+}

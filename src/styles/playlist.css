@@ -44,13 +44,25 @@
   padding: 10px 0 2px;
 }
 
-.bulk-actions-label {
-  font-size: 0.82rem;
-  color: var(--text-2);
-  margin-right: 2px;
+.bulk-line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* A button here, not the full-width row it is elsewhere: it must keep its
+   words on one line and wrap as a whole. */
+.bulk-actions .format-btn:not(.format-btn-audio) {
+  flex: none;
+  margin: 0;
+  padding: 8px 17px;
+  border: 1px solid var(--border-strong);
 }
 
 .bulk-actions-note {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
   font-size: 0.75rem;
   color: var(--text-3);
 }
@@ -128,11 +140,44 @@
 }
 
 .playlist-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   border-bottom: 1px solid var(--border);
 }
 
+.playlist-pick,
+.pick-all input {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin: 0 0 0 4px;
+  accent-color: var(--accent);
+}
+
+.pick-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 6px;
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.playlist-state {
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.playlist-state.is-failed {
+  color: var(--danger);
+}
+
 .playlist-row {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -190,6 +235,7 @@
 }
 
 .playlist-expand {
+  width: 100%;
   padding: 0 10px 12px 41px;
 }
 

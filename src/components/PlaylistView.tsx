@@ -1,37 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   fetchInfo,
   formatDuration,
-  onDownloadProgress,
   downloadFolder,
   startDownload,
   stopDownload,
   type DownloadFormat,
-  type DownloadProgress,
   type Platform,
+  type PlaylistEntry,
   type PlaylistInfo,
   type VideoInfo,
 } from "@/lib/api";
+import { savePrefs, usePrefs } from "@/lib/prefs";
+import { useJobs, WAITING, type Job } from "@/lib/queue";
+import { tabForUrl } from "@/lib/sources";
+import Thumb from "@/components/Thumb";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
 
-/** Progress of a "download the whole thing" run. */
+/** A "download these" run: every track of it is already in the line. */
 interface BulkState {
   format: DownloadFormat;
-  dir: string;
-  /** Index of the track being fetched or downloaded right now. */
-  index: number;
-  total: number;
-  done: number;
-  failed: { title: string; reason: string }[];
-  /** Set when the user asks to stop; checked between tracks. */
-  cancelled: boolean;
-  finished: boolean;
+  entries: PlaylistEntry[];
 }
 
 interface TrackDownload {
   id: string;
   format: DownloadFormat;
-  progress: DownloadProgress;
+  bytes?: number;
   done: boolean;
   error: string | null;
   /** Where it was saved, once it was. */
@@ -39,406 +34,224 @@ interface TrackDownload {
 }
 
 interface TrackState {
-  loading: boolean;
-  error: string | null;
-  info: VideoInfo | null;
-  download: TrackDownload | null;
+  loading?: boolean;
+  error?: string | null;
+  info?: VideoInfo | null;
+  download?: TrackDownload | null;
 }
 
-interface PlaylistViewProps {
-  playlist: PlaylistInfo;
-  onDownloaded: (
-    videoId: string,
-    url: string,
-    title: string,
-    thumbnail: string,
-    format: DownloadFormat,
-    platform: Platform
-  ) => void;
-  /** Raised while anything here is downloading, so the app keeps this screen
-   *  (and its Stop buttons) up until it is done. */
-  onBusyChange: (busy: boolean) => void;
+/// The folder "As a folder" makes. Pasted links have no name of their own, and
+/// "5 links" would mix every such batch together, so they get their time.
+function folderName(playlist: PlaylistInfo): string {
+  const at = Number(/^links-(\d+)$/.exec(playlist.id)?.[1]);
+  if (!at) return playlist.title;
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `Links ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
 }
 
-// Each track only fetches its own real info (formats, thumbnail) the moment
-// the user expands it — the playlist itself loads instantly via
-// --flat-playlist, so opening a 200-track playlist doesn't mean waiting on
-// 200 yt-dlp calls up front.
-export default function PlaylistView({
-  playlist,
-  onDownloaded,
-  onBusyChange,
-}: PlaylistViewProps) {
+const isLive = (d?: TrackDownload | null) => !!d && !d.done && !d.error;
+const isStopped = (d?: TrackDownload | null) =>
+  d?.error === "Download stopped" || d?.error === "Save cancelled";
+const isFailed = (d?: TrackDownload | null) => !!d?.error && !isStopped(d);
+const isSpotify = (e: PlaylistEntry) => tabForUrl(e.url) === "spotify";
+
+// Each track only fetches its own real info (formats, sizes) the moment the
+// user expands it — the playlist itself loads instantly via --flat-playlist,
+// so opening a 200-track playlist doesn't mean waiting on 200 yt-dlp calls.
+export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [tracks, setTracks] = useState<Record<string, TrackState>>({});
   const [bulk, setBulk] = useState<BulkState | null>(null);
+  // The unticked ones, so rows that arrive later start out ticked.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const jobs = useJobs();
+  const { bulkAsFolder } = usePrefs();
   // A Spotify album or playlist downloads from YouTube Music, where a song's
   // "video" is its cover on a loop. Only audio is offered.
-  const formats = playlist.entries.some((e) => e.url.includes("open.spotify.com/"))
+  const formats = playlist.entries.some(isSpotify)
     ? (["mp3"] as const)
     : (["mp3", "mp4"] as const);
 
-  // The queue loop reads this to decide whether to keep going. State alone
-  // would not work: the loop captures the value from the render it started in,
-  // so pressing Stop would not be seen until the next track had already begun.
-  const cancelRef = useRef(false);
-  // Lets Stop kill the transfer that is running right now, not just prevent
-  // the next one.
-  const activeIdRef = useRef<string | null>(null);
-  // Survives unmount: navigating away mid-run must not leave a queue running
-  // against a component that no longer exists.
-  const aliveRef = useRef(true);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      cancelRef.current = true;
-      // The queue stops between tracks, but the track in flight would carry
-      // on with nothing left on screen to stop it.
-      if (activeIdRef.current) stopDownload(activeIdRef.current);
-    };
-  }, []);
+  function patch(id: string, next: TrackState) {
+    setTracks((t) => ({ ...t, [id]: { ...t[id], ...next } }));
+  }
 
-  /**
-   * Downloads every track in order, into one folder chosen up front.
-   *
-   * Sequential on purpose. Running these in parallel would open a dozen
-   * connections to the same host, which is the fastest way to get the address
-   * rate-limited — and a rate-limited mix fails *every* remaining track rather
-   * than one.
-   */
-  async function downloadAll(format: DownloadFormat) {
+  /// Puts one track in the line and follows it to its end. The line runs one
+  /// at a time and outlives this screen; the title bar's list shows it too.
+  async function grab(entry: PlaylistEntry, format: DownloadFormat, dir?: string, folder?: string) {
+    const id = crypto.randomUUID();
+    const settle = (d: Partial<TrackDownload>) =>
+      setTracks((t) =>
+        t[entry.id]?.download?.id === id
+          ? { ...t, [entry.id]: { ...t[entry.id], download: { ...t[entry.id].download!, ...d } } }
+          : t
+      );
+    patch(entry.id, { download: { id, format, done: false, error: null, filePath: null } });
+
+    try {
+      let info = tracks[entry.id]?.info;
+      // A pasted link whose title never came: ask properly, or the file would
+      // be named after its address.
+      if (!info && entry.title === entry.url) {
+        const data = await fetchInfo(entry.url, "link");
+        if (data.kind !== "video") throw "Could not load this track.";
+        info = data.video;
+      }
+      const title = isSpotify(entry) && entry.uploader ? `${entry.uploader} - ${entry.title}` : entry.title;
+      const filePath = await startDownload({
+        id,
+        url: info?.webpageUrl || entry.url,
+        format,
+        title: info?.title ?? title,
+        intoDir: dir,
+        folder,
+        uploader: info?.uploader || entry.uploader,
+        record: {
+          videoId: info?.id ?? entry.id,
+          url: entry.url,
+          thumbnail: info?.thumbnail || entry.thumbnail,
+          platform: (tabForUrl(entry.url) ?? "other") as Platform,
+        },
+      });
+      settle({ done: true, filePath });
+    } catch (err) {
+      const error = typeof err === "string" ? err : "Download failed.";
+      settle({ error });
+    }
+  }
+
+  async function downloadAll(entries: PlaylistEntry[], format: DownloadFormat) {
     // The download folder, asked for only if nothing has been downloaded yet.
     // Closing that dialog means "no", so nothing starts.
-    let dir: string | null;
-    try {
-      dir = await downloadFolder();
-    } catch {
-      return;
-    }
+    const dir = await downloadFolder().catch(() => null);
     if (!dir) return;
-
-    cancelRef.current = false;
-    const entries = playlist.entries;
-    setBulk({
-      format,
-      dir,
-      index: 0,
-      total: entries.length,
-      done: 0,
-      failed: [],
-      cancelled: false,
-      finished: false,
-    });
-
-    for (let i = 0; i < entries.length; i++) {
-      if (cancelRef.current || !aliveRef.current) break;
-      const entry = entries[i];
-      setBulk((b) => (b ? { ...b, index: i } : b));
-
-      try {
-        // Each track's real URL has to be resolved anyway; --flat-playlist
-        // only gives ids and titles.
-        const data = await fetchInfo(entry.url, "link");
-        if (cancelRef.current || !aliveRef.current) break;
-        if (data.kind !== "video") {
-          throw "Could not load this track.";
-        }
-
-        const downloadId = crypto.randomUUID();
-        activeIdRef.current = downloadId;
-        const unsubscribe = onDownloadProgress(downloadId, (progress) =>
-          setTracks((t) => ({
-            ...t,
-            [entry.id]: {
-              ...(t[entry.id] ?? {
-                loading: false,
-                error: null,
-                info: data.video,
-                download: null,
-              }),
-              download: {
-                id: downloadId,
-                format,
-                progress,
-                done: false,
-                error: null,
-                filePath: null,
-              },
-            },
-          }))
-        );
-
-        try {
-          const filePath = await startDownload({
-            id: downloadId,
-            // The resolved address: for a Spotify list the entry is a Spotify
-            // link, and what downloads is its YouTube Music match.
-            url: data.video.webpageUrl || entry.url,
-            format,
-            title: data.video.title,
-            intoDir: dir,
-          });
-          setBulk((b) => (b ? { ...b, done: b.done + 1 } : b));
-          // Built from scratch rather than spread from the row: when no
-          // progress event had arrived yet the row did not exist, and
-          // spreading it threw, turning a saved track into a "failed" one.
-          setTracks((t) => ({
-            ...t,
-            [entry.id]: {
-              loading: false,
-              error: null,
-              info: t[entry.id]?.info ?? data.video,
-              download: {
-                id: downloadId,
-                format,
-                // Keeps the last event's byte count for the saved row.
-                progress: {
-                  percent: 100,
-                  stage: "Saved",
-                  transfer: t[entry.id]?.download?.progress.transfer,
-                },
-                done: true,
-                error: null,
-                filePath,
-              },
-            },
-          }));
-          onDownloaded(
-            entry.id,
-            entry.url,
-            data.video.title,
-            data.video.thumbnail,
-            format,
-            data.video.platform
-          );
-        } finally {
-          unsubscribe();
-          activeIdRef.current = null;
-        }
-      } catch (err) {
-        const reason = typeof err === "string" ? err : "Download failed.";
-        // Stopping the current track stops the run; it is the same button.
-        if (reason === "Download stopped") {
-          cancelRef.current = true;
-          break;
-        }
-        // One bad track must not end the mix — it is recorded and the queue
-        // moves on, which is the whole point of an unattended download.
-        setBulk((b) =>
-          b
-            ? { ...b, failed: [...b.failed, { title: entry.title, reason }] }
-            : b
-        );
-        setTracks((t) => ({
-          ...t,
-          [entry.id]: {
-            loading: false,
-            error: null,
-            info: t[entry.id]?.info ?? null,
-            download: {
-              id: "",
-              format,
-              progress: { percent: 0, stage: "" },
-              done: false,
-              error: reason,
-              filePath: null,
-            },
-          },
-        }));
-      }
-    }
-
-    if (aliveRef.current) {
-      setBulk((b) =>
-        b ? { ...b, finished: true, cancelled: cancelRef.current } : b
-      );
-    }
+    setBulk({ format, entries });
+    const folder = bulkAsFolder ? folderName(playlist) : undefined;
+    for (const e of entries) void grab(e, format, dir, folder);
   }
 
   function stopAll() {
-    cancelRef.current = true;
-    if (activeIdRef.current) stopDownload(activeIdRef.current);
-    setBulk((b) => (b ? { ...b, cancelled: true } : b));
+    const ids = new Set(bulk?.entries.map((e) => tracks[e.id]?.download?.id));
+    const mine = jobs.filter((j) => ids.has(j.id));
+    // The waiting ones first, or stopping the running one starts the next.
+    for (const j of mine) if (j.state === "waiting") void stopDownload(j.id);
+    for (const j of mine) if (j.state === "running") void stopDownload(j.id);
   }
 
-  async function expand(id: string, url: string) {
-    if (expanded === id) {
+  async function expand(entry: PlaylistEntry) {
+    if (expanded === entry.id) {
       setExpanded(null);
       return;
     }
-    setExpanded(id);
-    if (tracks[id]?.info || tracks[id]?.loading) return;
+    setExpanded(entry.id);
+    if (tracks[entry.id]?.info || tracks[entry.id]?.loading) return;
 
-    setTracks((t) => ({
-      ...t,
-      [id]: { loading: true, error: null, info: null, download: null },
-    }));
-
+    patch(entry.id, { loading: true, error: null });
     try {
-      const data = await fetchInfo(url, "link");
-      if (data.kind !== "video") {
-        setTracks((t) => ({
-          ...t,
-          [id]: {
-            loading: false,
-            error: "Could not load this track.",
-            info: null,
-            download: null,
-          },
-        }));
-        return;
-      }
-      setTracks((t) => ({
-        ...t,
-        [id]: { loading: false, error: null, info: data.video, download: null },
-      }));
+      const data = await fetchInfo(entry.url, "link");
+      if (data.kind !== "video") throw "Could not load this track.";
+      patch(entry.id, { loading: false, info: data.video });
     } catch (err) {
-      setTracks((t) => ({
-        ...t,
-        [id]: {
-          loading: false,
-          error: typeof err === "string" ? err : "Could not load this track.",
-          info: null,
-          download: null,
-        },
-      }));
-    }
-  }
-
-  async function download(id: string, url: string, format: DownloadFormat) {
-    const track = tracks[id];
-    if (!track?.info) return;
-
-    const downloadId = crypto.randomUUID();
-
-    setTracks((t) => ({
-      ...t,
-      [id]: {
-        ...t[id],
-        download: {
-          id: downloadId,
-          format,
-          progress: { percent: 0, stage: "Starting" },
-          done: false,
-          error: null,
-          filePath: null,
-        },
-      },
-    }));
-
-    const unsubscribe = onDownloadProgress(downloadId, (progress) =>
-      setTracks((t) =>
-        t[id]?.download
-          ? { ...t, [id]: { ...t[id], download: { ...t[id].download!, progress } } }
-          : t
-      )
-    );
-
-    try {
-      const filePath = await startDownload({
-        id: downloadId,
-        url: track.info.webpageUrl || url,
-        format,
-        title: track.info.title,
+      patch(entry.id, {
+        loading: false,
+        error: typeof err === "string" ? err : "Could not load this track.",
       });
-      setTracks((t) => ({
-        ...t,
-        [id]: { ...t[id], download: { ...t[id].download!, done: true, filePath } },
-      }));
-      onDownloaded(
-        id,
-        url,
-        track.info.title,
-        track.info.thumbnail,
-        format,
-        track.info.platform
-      );
-    } catch (err) {
-      setTracks((t) => ({
-        ...t,
-        [id]: {
-          ...t[id],
-          download: {
-            ...t[id].download!,
-            error: typeof err === "string" ? err : "Download failed.",
-          },
-        },
-      }));
-    } finally {
-      unsubscribe();
     }
   }
+
+  const jobOf = (d?: TrackDownload | null): Job | undefined =>
+    d ? jobs.find((j) => j.id === d.id) : undefined;
 
   /// A track's row for one format. Only the format that was last started
   /// carries a state; the other stays a plain option.
-  function rowState(dl: TrackDownload | null, format: DownloadFormat): RowState {
+  function rowState(dl: TrackDownload | null | undefined, format: DownloadFormat): RowState {
     if (!dl || dl.format !== format) return { at: "idle" };
     if (dl.error === "Download stopped") return { at: "cancelled" };
     if (dl.error === "Save cancelled") return { at: "idle" };
     if (dl.error) return { at: "failed", error: dl.error };
+    const job = jobOf(dl);
     if (dl.done)
-      return { at: "done", filePath: dl.filePath, bytes: dl.progress.transfer?.downloaded };
-    return { at: "running", progress: dl.progress };
+      return { at: "done", filePath: dl.filePath, bytes: job?.progress.transfer?.downloaded };
+    return { at: "running", progress: job?.progress ?? { percent: 0, stage: WAITING } };
   }
 
-  const running = !!bulk && !bulk.finished;
-  const anyTrackBusy = Object.values(tracks).some(
-    (t) => !!t.download && !t.download.done && !t.download.error
-  );
-  const busy = running || anyTrackBusy;
-  useEffect(() => {
-    onBusyChange(busy);
-  }, [busy, onBusyChange]);
-  useEffect(() => () => onBusyChange(false), [onBusyChange]);
+  /// The same in a word, for the closed row.
+  function status(dl?: TrackDownload | null): string {
+    if (!dl) return "";
+    if (dl.done) return "Saved";
+    if (isStopped(dl)) return "";
+    if (dl.error) return "Failed";
+    const job = jobOf(dl);
+    return job?.state === "running" ? `${Math.round(job.progress.percent)}%` : "Waiting";
+  }
+
+  const picked = playlist.entries.filter((e) => !skipped.has(e.id));
+  const all = picked.length === playlist.entries.length;
+  const what = all ? "All" : `${picked.length} selected`;
+
+  const run = bulk?.entries.map((e) => ({ entry: e, dl: tracks[e.id]?.download })) ?? [];
+  const running = run.some((r) => isLive(r.dl));
+  const saved = run.filter((r) => r.dl?.done).length;
+  const failed = run.filter((r) => isFailed(r.dl));
+  const stopped = run.some((r) => isStopped(r.dl));
+  const now =
+    run.find((r) => jobOf(r.dl)?.state === "running") ?? run.find((r) => isLive(r.dl));
+  const settled = run.filter((r) => !isLive(r.dl)).length;
 
   return (
     <div className="playlist-view">
       <div className="playlist-head">
         <h2 className="playlist-title">{playlist.title}</h2>
-        <span className="playlist-count">{playlist.entries.length} tracks</span>
+        <span className="playlist-count">
+          {all ? "" : `${picked.length} of `}
+          {playlist.entries.length} tracks
+        </span>
       </div>
 
       {running ? (
         <div className="bulk-bar">
           <div className="bulk-line">
             <span className="bulk-text">
-              Downloading {bulk!.index + 1} of {bulk!.total} as{" "}
+              Downloading {Math.min(settled + 1, run.length)} of {run.length} as{" "}
               {bulk!.format.toUpperCase()}
             </span>
             <button type="button" className="dl-ctrl-btn dl-ctrl-btn-stop" onClick={stopAll}>
               Stop
             </button>
           </div>
-          <div className="bulk-track">{playlist.entries[bulk!.index]?.title}</div>
+          <div className="bulk-track">{now?.entry.title}</div>
           <div className="bulk-meter">
-            <div
-              className="bulk-meter-fill"
-              style={{ width: `${(bulk!.index / bulk!.total) * 100}%` }}
-            />
+            <div className="bulk-meter-fill" style={{ width: `${(settled / run.length) * 100}%` }} />
           </div>
         </div>
-      ) : bulk?.finished ? (
+      ) : bulk ? (
         <div className="bulk-bar">
           <div className="bulk-line">
             <span className="bulk-text">
-              {bulk.cancelled ? "Stopped" : "Finished"} · {bulk.done} of{" "}
-              {bulk.total} saved
-              {bulk.failed.length > 0 ? `, ${bulk.failed.length} failed` : ""}
+              {stopped ? "Stopped" : "Finished"} · {saved} of {run.length} saved
+              {failed.length > 0 ? `, ${failed.length} failed` : ""}
             </span>
-            <button
-              type="button"
-              className="dl-ctrl-btn"
-              onClick={() => setBulk(null)}
-            >
-              Dismiss
-            </button>
+            <span className="bulk-line-actions">
+              {failed.length > 0 ? (
+                <button
+                  type="button"
+                  className="dl-ctrl-btn"
+                  onClick={() => downloadAll(failed.map((f) => f.entry), bulk.format)}
+                >
+                  Try the failed {failed.length === 1 ? "one" : failed.length} again
+                </button>
+              ) : null}
+              <button type="button" className="dl-ctrl-btn" onClick={() => setBulk(null)}>
+                Dismiss
+              </button>
+            </span>
           </div>
-          {bulk.failed.length > 0 ? (
+          {failed.length > 0 ? (
             <ul className="bulk-failed">
-              {bulk.failed.map((f, i) => (
-                <li key={i}>
-                  <span className="bulk-failed-title">{f.title}</span>: {f.reason}
+              {failed.map((f) => (
+                <li key={f.entry.id}>
+                  <span className="bulk-failed-title">{f.entry.title}</span>: {f.dl!.error}
                 </li>
               ))}
             </ul>
@@ -446,47 +259,85 @@ export default function PlaylistView({
         </div>
       ) : (
         <div className="bulk-actions">
-          <span className="bulk-actions-label">Download everything</span>
-          <button
-            type="button"
-            className="format-btn format-btn-audio"
-            onClick={() => downloadAll("mp3")}
-          >
-            <span className="format-label">All as MP3</span>
-          </button>
-          {formats.length > 1 ? (
+          <label className="pick-all">
+            <input
+              type="checkbox"
+              checked={all}
+              ref={(el) => {
+                if (el) el.indeterminate = !all && picked.length > 0;
+              }}
+              onChange={() =>
+                setSkipped(new Set(all ? playlist.entries.map((e) => e.id) : []))
+              }
+            />
+            Select all
+          </label>
+          {formats.map((f) => (
             <button
+              key={f}
               type="button"
-              className="format-btn"
-              onClick={() => downloadAll("mp4")}
+              className={`format-btn${f === "mp3" ? " format-btn-audio" : ""}`}
+              disabled={picked.length === 0}
+              onClick={() => downloadAll(picked, f)}
             >
-              <span className="format-label">All as MP4</span>
+              <span className="format-label">
+                {what} as {f.toUpperCase()}
+              </span>
             </button>
-          ) : null}
-          <span className="bulk-actions-note">Saves to your download folder.</span>
+          ))}
+          <label className="pick-all">
+            <input
+              type="checkbox"
+              checked={bulkAsFolder}
+              onChange={() => savePrefs({ bulkAsFolder: !bulkAsFolder })}
+            />
+            As a folder
+          </label>
+          <span className="bulk-actions-note">
+            {bulkAsFolder
+              ? `Saves into "${folderName(playlist)}" in your download folder.`
+              : "Saves to your download folder."}
+          </span>
         </div>
       )}
       <ul className="playlist-list">
         {playlist.entries.map((entry, i) => {
           const track = tracks[entry.id];
           const isOpen = expanded === entry.id;
-          const busy =
-            !!track?.download && !track.download.done && !track.download.error;
+          const busy = isLive(track?.download);
+          const word = status(track?.download);
           return (
             <li className="playlist-item" key={entry.id || i}>
-              <button
-                type="button"
-                className="playlist-row"
-                onClick={() => expand(entry.id, entry.url)}
-              >
+              <input
+                type="checkbox"
+                className="playlist-pick"
+                aria-label={`Select ${entry.title}`}
+                checked={!skipped.has(entry.id)}
+                disabled={running}
+                onChange={() =>
+                  setSkipped((old) => {
+                    const next = new Set(old);
+                    if (!next.delete(entry.id)) next.add(entry.id);
+                    return next;
+                  })
+                }
+              />
+              <button type="button" className="playlist-row" onClick={() => expand(entry)}>
                 <span className="playlist-index">{i + 1}</span>
+                <Thumb src={entry.thumbnail} />
                 <span className="playlist-text">
                   <span className="playlist-track-title">{entry.title}</span>
                   <span className="playlist-track-sub">
-                    {entry.uploader ? `${entry.uploader} · ` : ""}
-                    {entry.duration ? formatDuration(entry.duration) : ""}
+                    {[entry.uploader, entry.duration ? formatDuration(entry.duration) : ""]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </span>
+                {word ? (
+                  <span className={`playlist-state${word === "Failed" ? " is-failed" : ""}`}>
+                    {word}
+                  </span>
+                ) : null}
                 <span className="playlist-chevron">{isOpen ? "−" : "+"}</span>
               </button>
 
@@ -511,9 +362,9 @@ export default function PlaylistView({
                               : (track.info?.qualities[0]?.estimatedBytes ?? null)
                           }
                           state={rowState(track.download, f)}
-                          onStart={() => download(entry.id, entry.url, f)}
+                          onStart={() => grab(entry, f)}
                           onCancel={() => track.download && stopDownload(track.download.id)}
-                          locked={(busy && track.download?.format !== f) || running}
+                          locked={busy}
                         />
                       ))}
                     </div>

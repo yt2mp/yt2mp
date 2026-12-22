@@ -4,8 +4,11 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { cancelQueued, runQueued } from "@/lib/queue";
+import { loadPrefs } from "@/lib/prefs";
+import { addHistory } from "@/lib/history";
 
-export type DownloadFormat = "mp3" | "mp4";
+export type DownloadFormat = "mp3" | "mp4" | "m4a" | "opus";
 
 /** The picture format inside an MP4: H.264 plays everywhere, AV1 is smaller. */
 export type DownloadCodec = "h264" | "av1";
@@ -51,6 +54,8 @@ export interface VideoInfo {
   availableHeights: number[];
   qualities: QualityOption[];
   audioEstimatedBytes: number | null;
+  /** Sound the site already keeps in a format of its own, saved untouched. */
+  audioFormats: { format: "m4a" | "opus"; estimatedBytes: number | null }[];
   platform: Platform;
   /** Whether this can be played inline. Decided in Rust (platform.rs) so the
    *  rule lives in one place rather than being duplicated here. */
@@ -83,6 +88,7 @@ export interface PlaylistEntry {
   url: string;
   duration: number;
   uploader: string;
+  thumbnail: string;
 }
 
 export interface PlaylistInfo {
@@ -119,6 +125,12 @@ export function fetchInfo(url: string, mode: Mode): Promise<InfoResult> {
   return invoke<InfoResult>("fetch_info", { url, mode });
 }
 
+/** Titles, lengths and channels for one of several pasted links, without the
+ *  slow format work: a video is one row, a playlist its rows. */
+export function linkBrief(url: string): Promise<PlaylistEntry[]> {
+  return invoke<PlaylistEntry[]>("link_brief", { url });
+}
+
 export interface StartDownloadArgs {
   id: string;
   url: string;
@@ -142,6 +154,12 @@ export interface StartDownloadArgs {
    * the built-in browser holds for it.
    */
   page?: string;
+  /** The channel, for "a folder per channel" in Settings. */
+  uploader?: string;
+  /** A folder inside the download folder, instead of the channel's. */
+  folder?: string;
+  /** What the history keeps once it is saved; left out, it keeps nothing. */
+  record?: { videoId: string; url: string; thumbnail: string; platform: Platform };
 }
 
 /**
@@ -151,17 +169,32 @@ export interface StartDownloadArgs {
  * deliberate user actions, and the UI treats them as such rather than as
  * failures.
  */
-export function startDownload(args: StartDownloadArgs): Promise<string> {
-  return invoke<string>("start_download", {
-    id: args.id,
-    url: args.url,
-    format: args.format,
-    quality: args.quality ?? null,
-    codec: args.codec ?? null,
-    title: args.title,
-    intoDir: args.intoDir ?? null,
-    page: args.page ?? null,
-  });
+export async function startDownload(args: StartDownloadArgs): Promise<string> {
+  const subfolder =
+    args.folder || (loadPrefs().folderByChannel ? args.uploader : null) || null;
+  const filePath = await runQueued(args, () =>
+    invoke<string>("start_download", {
+      id: args.id,
+      url: args.url,
+      format: args.format,
+      quality: args.quality ?? null,
+      codec: args.codec ?? null,
+      title: args.title,
+      intoDir: args.intoDir ?? null,
+      page: args.page ?? null,
+      subfolder,
+      skipSponsors: loadPrefs().skipSponsors,
+    })
+  );
+  if (args.record) {
+    addHistory({ ...args.record, title: args.title, format: args.format, quality: args.quality });
+  }
+  return filePath;
+}
+
+/** Keeps yt2mp running beside the clock when its window is closed. */
+export function setTray(on: boolean): Promise<void> {
+  return invoke("set_tray", { on });
 }
 
 /**
@@ -332,6 +365,8 @@ export interface Found {
   site: string;
   /** How it was found. Shown on the row so the list explains itself. */
   how: "embedded" | "linked";
+  /** A small picture for the row, or empty. */
+  thumbnail: string;
 }
 
 /**
@@ -357,8 +392,15 @@ export function scanPageDeep(url: string): Promise<Found[]> {
  * Reads an open browser tab for the media it is playing. Unlike the two scans
  * above it sees the page as the signed-in user does.
  */
-export function scanTab(id: string): Promise<Found[]> {
-  return invoke<Found[]>("tab_scan", { id });
+export async function scanTab(id: string): Promise<Found[]> {
+  return orLocked(id, await invoke<Found[]>("tab_scan", { id }));
+}
+
+/** An empty answer from a page whose player is locked says so, by failing
+ *  with the "(DRM)" message every other locked video gets. */
+async function orLocked(id: string, found: Found[]): Promise<Found[]> {
+  if (found.length === 0) await invoke("tab_locked", { id });
+  return found;
 }
 
 /**
@@ -389,7 +431,8 @@ export async function scanRendered(url: string, cancelled: () => boolean): Promi
       if (now.length > 0 && now.length === last) break;
       last = now.length;
     }
-    return await invoke<Found[]>("tab_scan", { id, probe: true }).catch(() => [] as Found[]);
+    const all = await invoke<Found[]>("tab_scan", { id, probe: true }).catch(() => [] as Found[]);
+    return await orLocked(id, all);
   } finally {
     invoke("tab_close", { id }).catch(() => {});
   }
@@ -415,12 +458,15 @@ export function saveText(folder: string, name: string, content: string): Promise
   return invoke<string>("save_text", { folder, name, content });
 }
 
-/** Saves one subtitle track as .srt into `folder`; resolves to the folder. */
+/** Saves subtitles as .srt into `folder`, one language or several with commas
+ *  between; resolves to the folder. */
 export function saveSubs(url: string, folder: string, lang: string, auto: boolean): Promise<string> {
   return invoke<string>("save_subs", { url, folder, lang, auto });
 }
 
 export function stopDownload(id: string): Promise<void> {
+  // One still waiting its turn never reached Rust.
+  if (cancelQueued(id)) return Promise.resolve();
   return invoke("stop_download", { id });
 }
 

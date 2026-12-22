@@ -34,6 +34,18 @@ export interface Prefs {
   iconStyle: IconStyle;
   /** A picture the user chose for a rail entry, as a small data URL. */
   customIcons: Partial<Record<TabId, string>>;
+  /** Save each download into a folder named after its channel. */
+  folderByChannel: boolean;
+  /** A Windows notice when downloads finish while yt2mp is in the background. */
+  notifyWhenDone: boolean;
+  /** Offer a link found on the clipboard when the window comes to the front. */
+  offerClipboard: boolean;
+  /** Cut sponsor talk out of YouTube downloads (asks SponsorBlock). */
+  skipSponsors: boolean;
+  /** Closing the window leaves yt2mp running beside the clock. */
+  closeToTray: boolean;
+  /** Bulk downloads go into one folder named after the list. */
+  bulkAsFolder: boolean;
 }
 
 const DEFAULTS: Prefs = {
@@ -48,6 +60,12 @@ const DEFAULTS: Prefs = {
   railOrder: [],
   iconStyle: "brand",
   customIcons: {},
+  folderByChannel: false,
+  notifyWhenDone: true,
+  offerClipboard: true,
+  skipSponsors: false,
+  closeToTray: false,
+  bulkAsFolder: false,
 };
 
 const KEY = "yt2mp.prefs.v1";

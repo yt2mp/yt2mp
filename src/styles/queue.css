@@ -1,0 +1,169 @@
+/* The title bar's Downloads button and its list. */
+
+.dlq {
+  position: relative;
+  display: flex;
+}
+
+.dlq-btn {
+  position: relative;
+}
+
+.dlq-badge {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A thin line under the icon fills as the running download does. */
+.dlq-ring {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, var(--text-2) var(--p), var(--surface-3) var(--p));
+}
+
+.dlq-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  /* Over the toasts, which would cover its buttons. */
+  z-index: 110;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(440px, calc(100vh - 80px));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .dlq-panel {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.dlq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+}
+
+.dlq-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dlq-clear {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.dlq-clear:hover {
+  color: var(--text);
+}
+
+.dlq-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+}
+
+.dlq-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: var(--radius);
+}
+
+.dlq-row + .dlq-row {
+  border-top: 1px solid var(--border);
+}
+
+.dlq-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dlq-name {
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlq-meta {
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dlq-failed .dlq-meta {
+  color: var(--danger);
+  white-space: normal;
+}
+
+.dlq-waiting .dlq-name,
+.dlq-stopped .dlq-name {
+  color: var(--text-2);
+}
+
+.dlq-bar {
+  height: 2px;
+  margin-top: 3px;
+  border-radius: 1px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dlq-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--text-2);
+  transition: width 0.3s ease;
+}
+
+.dlq-act {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.dlq-act:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}

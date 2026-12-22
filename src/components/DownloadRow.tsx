@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Thumb from "@/components/Thumb";
 import {
   formatBytes,
   formatEta,
@@ -30,6 +31,10 @@ interface DownloadRowProps {
   label: string;
   /** Small chips after the label: container, "4K", a bitrate. */
   tags?: string[];
+  /** Its picture, on lists of videos; "" keeps the box for one without. */
+  thumb?: string;
+  /** A picker beside the label, for a row that stands for several things. */
+  control?: React.ReactNode;
   /** A second line under the label (a track's uploader, a find's origin). */
   sub?: string;
   /** The size promised before starting; also the total the bar counts to. */
@@ -44,6 +49,8 @@ interface DownloadRowProps {
 export default function DownloadRow({
   label,
   tags = [],
+  thumb,
+  control,
   sub,
   size = null,
   state,
@@ -84,6 +91,7 @@ export default function DownloadRow({
         />
       ) : null}
 
+      {thumb !== undefined ? <Thumb src={thumb} /> : null}
       <div className="dlrow-main">
         <div className="dlrow-head">
           <span className="dlrow-label">{label}</span>
@@ -92,6 +100,7 @@ export default function DownloadRow({
               {t}
             </span>
           ))}
+          {control ? <span className="dlrow-control">{control}</span> : null}
           {state.at === "cancelled" ? <span className="dlrow-note">Cancelled</span> : null}
         </div>
 

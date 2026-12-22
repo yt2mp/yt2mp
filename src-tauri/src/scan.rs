@@ -75,6 +75,8 @@ pub struct Found {
     /// How this was found, so the row can say why it is in the list. The user
     /// asked for this explicitly: they want to know what they are looking at.
     pub how: Origin,
+    /// A small picture for the row; empty when the site gave none.
+    pub thumbnail: String,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +254,7 @@ mod url_lite {
 /// GET for one page the user explicitly pasted — but because a plain library
 /// UA is served a different page, or none, by enough sites to make the feature
 /// look broken when it is not.
-async fn fetch_page(url: &str) -> Result<String, String> {
+async fn get(url: &str) -> Result<reqwest::Response, String> {
     let client = reqwest::Client::builder()
         .timeout(PAGE_TIMEOUT)
         .user_agent(
@@ -262,11 +264,46 @@ async fn fetch_page(url: &str) -> Result<String, String> {
         .build()
         .map_err(|_| "Could not start the scan.".to_string())?;
 
-    let response = client
+    client
         .get(url)
         .send()
         .await
-        .map_err(|_| "Couldn't open that page. Check the link, or your connection.".to_string())?;
+        .map_err(|_| "Couldn't open that page. Check the link, or your connection.".to_string())
+}
+
+/// Takes the copy-protected streams out of `rows`; true when there were any.
+/// A page often names its streams before anything plays them, so each
+/// playlist is asked. One that doesn't answer keeps its row: it may only want
+/// the page's sign-in, which the download can offer and this can't.
+async fn drop_locked(rows: Vec<Found>) -> (Vec<Found>, bool) {
+    let checks: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let url = row.url.clone();
+            is_playlist(&url).then(|| {
+                tokio::spawn(async move {
+                    let text = get(&url).await.ok()?.text().await.ok()?;
+                    Some(is_locked_playlist(&text))
+                })
+            })
+        })
+        .collect();
+    let (mut open, mut any) = (Vec::new(), false);
+    for (row, check) in rows.into_iter().zip(checks) {
+        let locked = match check {
+            Some(check) => matches!(check.await, Ok(Some(true))),
+            None => false,
+        };
+        any |= locked;
+        if !locked {
+            open.push(row);
+        }
+    }
+    (open, any)
+}
+
+async fn fetch_page(url: &str) -> Result<String, String> {
+    let response = get(url).await?;
 
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
@@ -305,7 +342,9 @@ async fn fetch_page(url: &str) -> Result<String, String> {
 /// answers "Unsupported URL" otherwise, and never returns more than one item.
 /// Both outcomes are normal, so a failure here is not surfaced as an error —
 /// it just means the deep pass has something to do.
-pub async fn quick(page_url: &str) -> Vec<Found> {
+///
+/// The one failure worth passing on is a site yt-dlp knows to be locked.
+pub async fn quick(page_url: &str) -> Result<Vec<Found>, String> {
     let args = vec![
         "-J".into(),
         "--flat-playlist".into(),
@@ -314,23 +353,25 @@ pub async fn quick(page_url: &str) -> Vec<Found> {
         page_url.to_string(),
     ];
 
-    let Ok(stdout) = ytdlp::run_ytdlp(args, crate::platform::Platform::Other).await else {
-        return Vec::new();
+    let stdout = match ytdlp::run_ytdlp(args, crate::platform::Platform::Other).await {
+        Ok(stdout) => stdout,
+        Err(e) if e == crate::platform::LOCKED => return Err(e),
+        Err(_) => return Ok(Vec::new()),
     };
 
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&stdout) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
 
     // The generic extractor answers either with one item or with a playlist
     // wrapper; both shapes show up, so handle both rather than assuming.
-    match value.get("entries").and_then(|e| e.as_array()) {
+    Ok(match value.get("entries").and_then(|e| e.as_array()) {
         Some(entries) => entries
             .iter()
             .filter_map(|e| found_from(e, Origin::Embedded))
             .collect(),
         None => found_from(&value, Origin::Embedded).into_iter().collect(),
-    }
+    })
 }
 
 /// The deep pass: harvest the page's links, then ask yt-dlp which it knows.
@@ -347,7 +388,7 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
     // extractor off — so they become rows here.
     let mut direct: Vec<String> = candidates.iter().filter(|u| is_direct_media(u)).cloned().collect();
     direct.extend(media_urls_in(&html));
-    let mut out = direct_rows(direct, &title_of(&html));
+    let (mut out, locked) = drop_locked(direct_rows(direct, &title_of(&html))).await;
 
     // The page itself is not a candidate: the quick pass already tried it, and
     // including it here would re-run the generic extractor that pass exists for.
@@ -366,6 +407,9 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
         let found = probe_candidates(&candidates).await?;
         let have: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
         out.extend(found.into_iter().filter(|f| !have.contains(&f.url)));
+    }
+    if locked && out.is_empty() {
+        return Err(crate::platform::LOCKED.into());
     }
     Ok(out)
 }
@@ -399,14 +443,22 @@ pub struct LivePage {
     /// cross-site frames and script-built players the page itself hides.
     #[serde(default)]
     pub sniffed: Vec<String>,
+    /// A player on the page has decryption keys attached (EME).
+    #[serde(default)]
+    pub locked: bool,
+    /// Streams whose playlist says they are encrypted (`tabs::LOCKED`): no
+    /// row for those, they can't be downloaded.
+    #[serde(default)]
+    pub locked_urls: Vec<String>,
 }
 
 /// Everything the open tab shows: media elements, network traffic, media
 /// addresses written anywhere in the rendered page, and — with `probe` —
 /// whatever yt-dlp recognises among its frames, embeds and links (a listing
 /// a script drew is only visible here). Probing costs yt-dlp time, so the
-/// hidden-tab polling leaves it for its last read.
-pub async fn from_live(page: LivePage, probe: bool) -> Vec<Found> {
+/// hidden-tab polling leaves it for its last read. The flag says whether a
+/// copy-protected stream was left out.
+pub async fn from_live(page: LivePage, probe: bool) -> (Vec<Found>, bool) {
     let title = clean_field(&page.title).unwrap_or_else(|| "Untitled".to_string());
     let media: Vec<String> = page
         .media
@@ -415,8 +467,13 @@ pub async fn from_live(page: LivePage, probe: bool) -> Vec<Found> {
         .cloned()
         .chain(page.sniffed)
         .chain(media_urls_in(&page.html))
+        .filter(|u| !page.locked_urls.contains(u))
         .collect();
     let mut out = direct_rows(media, &title);
+    let mut locked = false;
+    if probe {
+        (out, locked) = drop_locked(out).await;
+    }
     let mut seen: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
 
     if probe {
@@ -447,7 +504,7 @@ pub async fn from_live(page: LivePage, probe: bool) -> Vec<Found> {
             }
         }
     }
-    out
+    (out, locked)
 }
 
 /// Rows for direct media addresses: stream pieces out, a found stream's own
@@ -464,6 +521,7 @@ fn direct_rows(media: Vec<String>, title: &str) -> Vec<Found> {
             duration: 0.0,
             uploader: String::new(),
             how: Origin::Embedded,
+            thumbnail: String::new(),
         })
         .collect()
 }
@@ -536,6 +594,29 @@ pub fn is_media_response(url: &str, content_type: &str) -> bool {
     ct.contains("mpegurl")
         || ct.contains("dash+xml")
         || ((ct.starts_with("video/") || ct.starts_with("audio/")) && !piece)
+}
+
+/// Whether a response is a stream's playlist rather than a whole file.
+pub fn is_playlist_response(url: &str, content_type: &str) -> bool {
+    let ct = content_type.to_ascii_lowercase();
+    is_playlist(url) || ct.contains("mpegurl") || ct.contains("dash+xml")
+}
+
+/// Whether an HLS or DASH playlist is copy-protected (Widevine, PlayReady,
+/// FairPlay). Plain AES-128 is not: its key is public and yt-dlp takes it.
+pub fn is_locked_playlist(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    [
+        "urn:mpeg:dash:mp4protection",
+        "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",
+        "9a04f079-9840-4286-ab92-e65be0885f95",
+        "com.widevine",
+        "com.microsoft.playready",
+        "com.apple.streamingkeydelivery",
+        "method=sample-aes",
+    ]
+    .iter()
+    .any(|mark| t.contains(mark))
 }
 
 fn is_playlist(url: &str) -> bool {
@@ -760,7 +841,7 @@ async fn probe_chunk(urls: Vec<String>) -> Result<Vec<Found>, String> {
         "-a".into(),
         list_path.to_string_lossy().into_owned(),
         "--print".into(),
-        "%(webpage_url)s\t%(title)s\t%(duration)s\t%(uploader)s\t%(extractor_key)s".into(),
+        "%(webpage_url)s\t%(title)s\t%(duration)s\t%(uploader)s\t%(extractor_key)s\t%(thumbnail,thumbnails.-1.url)s".into(),
         // --print writes in the console's code page on Windows otherwise,
         // and a Turkish title came out as "Ma� �zeti".
         "--encoding".into(),
@@ -803,6 +884,7 @@ fn parse_printed(line: &str) -> Option<Found> {
     let duration = parts.next().unwrap_or("").trim();
     let uploader = parts.next().unwrap_or("").trim();
     let site = parts.next().unwrap_or("").trim();
+    let thumbnail = parts.next().unwrap_or("").trim();
 
     Some(Found {
         url: url.to_string(),
@@ -811,6 +893,7 @@ fn parse_printed(line: &str) -> Option<Found> {
         uploader: clean_field(uploader).unwrap_or_default(),
         site: clean_field(site).unwrap_or_default(),
         how: Origin::Linked,
+        thumbnail: clean_field(thumbnail).unwrap_or_default(),
     })
 }
 
@@ -856,6 +939,7 @@ fn found_from(value: &serde_json::Value, how: Origin) -> Option<Found> {
             .and_then(clean_field)
             .unwrap_or_default(),
         how,
+        thumbnail: ytdlp::best_thumbnail(value),
     })
 }
 
@@ -882,7 +966,20 @@ pub fn merge(quick: Vec<Found>, deep: Vec<Found>) -> Vec<Found> {
 
 #[cfg(test)]
 mod tests {
-    use super::{harvest_images, is_direct_media, url_lite};
+    use super::{harvest_images, is_direct_media, is_locked_playlist, url_lite};
+
+    #[test]
+    fn tells_copy_protection_from_plain_encryption() {
+        assert!(is_locked_playlist(
+            r#"<ContentProtection schemeIdUri="urn:uuid:EDEF8BA9-79D6-4ACE-A3C8-27DCD51D21ED"/>"#
+        ));
+        assert!(is_locked_playlist(
+            "#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"com.apple.streamingkeydelivery\""
+        ));
+        // Ordinary HLS encryption downloads fine and must not be refused.
+        assert!(!is_locked_playlist("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""));
+        assert!(!is_locked_playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8"));
+    }
 
     #[test]
     fn finds_images_in_img_srcset_meta_and_css() {
@@ -1105,11 +1202,13 @@ mod tests {
             uploader: String::new(),
             site: "Youtube".into(),
             how: Origin::Embedded,
+            thumbnail: String::new(),
         };
         let two = Found {
             url: "https://youtu.be/x/".into(),
             title: "Linked".into(),
             how: Origin::Linked,
+            thumbnail: String::new(),
             ..one.clone()
         };
 

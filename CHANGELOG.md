@@ -3,6 +3,25 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.3 (2026-12-22)
+
+- Downloads wait in one line and go on while you use other tabs. The new button in the title
+  bar lists them, with Stop, Show and Try again. What was unfinished when the app closed is
+  picked up at the next start.
+- Paste several links at once and they become one list. Lists show pictures, let you pick
+  which ones to download, save them as a folder, and try the failed ones again.
+- MP3 files carry their cover, title and artist.
+- Under Advanced, "Advanced choices" saves YouTube's original sound as M4A or Opus. Subtitles
+  are one row with a language picker and "Download all".
+- A copied link is offered when you come back to yt2mp; Enter fetches it.
+- New in Settings, Downloads: a folder per channel, a notice when downloads finish, skip
+  sponsors in YouTube videos (off), and on Windows keep running when closed (off).
+- Find says when a video is copy-protected instead of finding nothing.
+- Updating installs the newest version directly, not the one that was offered earlier.
+- Quality rows no longer overlap in a narrow window.
+- Opening yt2mp while it is running brings its window forward instead of starting a second one.
+- Tauri and other dependencies updated, which closes the reported security advisories.
+
 ## 0.9.2 (2026-12-20)
 
 - The yt2mp tab has the same shape as every other tab and opens into the left column, which

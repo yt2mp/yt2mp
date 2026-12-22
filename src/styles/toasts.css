@@ -116,6 +116,23 @@
   background: color-mix(in srgb, var(--text) 85%, var(--bg));
 }
 
+.toast-btn:has(.toast-kbd) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 6px;
+}
+
+.toast-kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
 .toast-close {
   display: grid;
   place-items: center;

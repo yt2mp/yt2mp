@@ -13,6 +13,8 @@ export interface ToastAction {
   label: string;
   onClick: () => void;
   primary?: boolean;
+  /// Enter presses it too, and the button says so.
+  enter?: boolean;
 }
 
 export interface Toast {

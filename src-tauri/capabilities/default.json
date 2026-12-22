@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions the yt2mp window needs: a native save dialog, a file picker so the converter tab can take files already on disk, revealing a finished file in the file manager, opening a post's original page in the user's browser (the only way to view TikTok/Instagram/X/Twitch content, which can't be embedded), and installing a signed update then restarting into it. github.com is allowed so a release page can be opened — on Linux an AppImage that wasn't launched as an AppImage cannot self-update, so it links to the download instead. Everything else (yt-dlp, the filesystem, the network) is reached through this app's own commands, never exposed to the webview directly. It is granted to the app's own webview by label, not to the main window: the built-in browser's tabs are child webviews of that window, and naming the window would hand every site open in a tab the same permissions. Every app command is listed because each one needs a permission (see build.rs); the tabs get none of them.",
+  "description": "Permissions the yt2mp window needs: a native save dialog, a file picker so the converter tab can take files already on disk, revealing a finished file in the file manager, opening a post's original page in the user's browser (the only way to view TikTok/Instagram/X/Twitch content, which can't be embedded), installing a signed update then restarting into it, a Windows notice when downloads finish while the window is in the background, and reading the clipboard as text so a copied link can be offered (only on focus, only when Settings allows it, and never sent anywhere). github.com is allowed so a release page can be opened — on Linux an AppImage that wasn't launched as an AppImage cannot self-update, so it links to the download instead. Everything else (yt-dlp, the filesystem, the network) is reached through this app's own commands, never exposed to the webview directly. It is granted to the app's own webview by label, not to the main window: the built-in browser's tabs are child webviews of that window, and naming the window would hand every site open in a tab the same permissions. Every app command is listed because each one needs a permission (see build.rs); the tabs get none of them.",
   "webviews": [
     "main"
   ],
@@ -18,6 +18,8 @@
     "dialog:allow-open",
     "opener:allow-reveal-item-in-dir",
     "updater:default",
+    "notification:default",
+    "clipboard-manager:allow-read-text",
     "process:allow-restart",
     "os:allow-platform",
     {
@@ -53,6 +55,7 @@
       ]
     },
     "allow-fetch-info",
+    "allow-link-brief",
     "allow-start-download",
     "allow-download-folder",
     "allow-pick-media-files",
@@ -91,6 +94,8 @@
     "allow-save-text",
     "allow-save-subs",
     "allow-tab-scan",
+    "allow-tab-locked",
+    "allow-set-tray",
     "allow-tab-images",
     "allow-clear-browsing-data"
   ]

@@ -83,6 +83,20 @@ export async function look(): Promise<Available | null> {
   };
 }
 
+/// The newest release, asked again right before installing. An offer can sit
+/// in the corner for days: pressing Update on a 0.9.2 offer after 0.9.3 came
+/// out installed 0.9.2, and the restart then offered 0.9.3, two updates for
+/// one click. Falls back to the offer itself when the check fails.
+export async function newest(update: Available): Promise<Available> {
+  try {
+    const now = await check();
+    if (now) return { ...update, version: now.version, notes: now.body ?? null, handle: now };
+  } catch {
+    // Offline for a moment: the offer in hand still installs.
+  }
+  return update;
+}
+
 /// Downloads and installs, then restarts into the new version.
 ///
 /// On Windows the installer closes the app itself partway through, so the

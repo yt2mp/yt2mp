@@ -140,7 +140,7 @@ fn player_client_args() -> Vec<String> {
 /// step only finds the bundled ffmpeg via this CLI flag. (On Windows it
 /// happens to work without it because process creation searches yt-dlp.exe's
 /// own directory, but Linux spawn only searches PATH.)
-fn ffmpeg_location_args() -> Vec<String> {
+pub fn ffmpeg_location_args() -> Vec<String> {
     vec![
         "--ffmpeg-location".into(),
         ffmpeg_path().to_string_lossy().into_owned(),
@@ -187,6 +187,10 @@ pub struct VideoInfo {
     /// 192 kbps — close enough to the source size for a threshold check).
     #[serde(rename = "audioEstimatedBytes")]
     pub audio_estimated_bytes: Option<u64>,
+    /// Sound the site already has in a format of its own, offered under
+    /// Advanced: saved as it is, with nothing re-encoded.
+    #[serde(rename = "audioFormats", default)]
+    pub audio_formats: Vec<AudioOption>,
     /// Which site this came from — drives the badge and the canonical link
     /// the UI offers.
     pub platform: crate::platform::Platform,
@@ -316,6 +320,8 @@ pub struct PlaylistEntry {
     pub url: String,
     pub duration: f64,
     pub uploader: String,
+    #[serde(default)]
+    pub thumbnail: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -666,6 +672,38 @@ fn best_m4a_size(formats: &[serde_json::Value]) -> Option<u64> {
         .or_else(|| best_audio_size(formats))
 }
 
+/// One original-format audio download: "m4a" or "opus".
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct AudioOption {
+    pub format: String,
+    #[serde(rename = "estimatedBytes")]
+    pub estimated_bytes: Option<u64>,
+}
+
+/// Which of the original formats this media really has.
+fn audio_options(formats: &[serde_json::Value]) -> Vec<AudioOption> {
+    let text = |f: &serde_json::Value, key: &str| {
+        f.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+    };
+    let option = |format: &str, is: &dyn Fn(&serde_json::Value) -> bool| {
+        let own: Vec<_> = formats
+            .iter()
+            .filter(|f| is_audio_stream(f) && !is_video_stream(f) && is(f))
+            .collect();
+        (!own.is_empty()).then(|| AudioOption {
+            format: format.into(),
+            estimated_bytes: own.iter().filter_map(|f| format_size(f)).max(),
+        })
+    };
+    [
+        option("m4a", &|f| text(f, "ext") == "m4a"),
+        option("opus", &|f| text(f, "acodec") == "opus"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 fn height_of(f: &serde_json::Value) -> Option<u32> {
     f.get("height").and_then(|h| h.as_u64()).map(|h| h as u32)
 }
@@ -769,7 +807,7 @@ fn best_title(value: &serde_json::Value) -> String {
 /// yt-dlp exposes the best thumbnail as `thumbnail`, but some extractors only
 /// populate the `thumbnails` array — take the last entry there, which is the
 /// highest quality by yt-dlp's own ordering.
-fn best_thumbnail(value: &serde_json::Value) -> String {
+pub fn best_thumbnail(value: &serde_json::Value) -> String {
     if let Some(url) = value.get("thumbnail").and_then(|v| v.as_str()) {
         if !url.is_empty() {
             return url.to_string();
@@ -818,6 +856,7 @@ fn parse_video_info(value: &serde_json::Value, platform: crate::platform::Platfo
         available_heights: extract_available_heights(formats),
         qualities: build_qualities(formats),
         audio_estimated_bytes: best_audio_size(formats),
+        audio_formats: audio_options(formats),
         platform,
         can_embed: platform.supports_embed(),
         webpage_url,
@@ -867,39 +906,6 @@ pub async fn get_playlist_info(
     let value: serde_json::Value =
         serde_json::from_str(&stdout).map_err(|e| format!("Could not read playlist: {e}"))?;
 
-    let entries = value
-        .get("entries")
-        .and_then(|e| e.as_array())
-        .map(|arr| {
-            arr.iter()
-                .map(|e| {
-                    let id = e.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let url = e
-                        .get("url")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(|| format!("https://www.youtube.com/watch?v={id}"));
-                    PlaylistEntry {
-                        id,
-                        title: e
-                            .get("title")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("Unknown track")
-                            .to_string(),
-                        url,
-                        duration: e.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                        uploader: e
-                            .get("uploader")
-                            .or_else(|| e.get("channel"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
     Ok(PlaylistInfo {
         id: value.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         title: value
@@ -907,8 +913,73 @@ pub async fn get_playlist_info(
             .and_then(|v| v.as_str())
             .unwrap_or("Playlist")
             .to_string(),
-        entries,
+        entries: entries_of(&value).unwrap_or_default(),
     })
+}
+
+/// Titles, lengths and channels for one link in a list of several: a video
+/// is one row, a playlist its rows. No formats, which is what made the full
+/// look take 10-25 s per YouTube link (`player_client_args`); a row works
+/// those out when it is downloaded. Skipping YouTube's player script skips
+/// the puzzle QuickJS solves for format links: 39 s down to 4 s a link.
+pub async fn brief(
+    url: &str,
+    platform: crate::platform::Platform,
+) -> Result<Vec<PlaylistEntry>, String> {
+    let stdout = run_ytdlp(
+        vec![
+            "-J".into(),
+            "--flat-playlist".into(),
+            "--no-warnings".into(),
+            "--extractor-args".into(),
+            "youtube:player_skip=js".into(),
+            url.to_string(),
+        ],
+        platform,
+    )
+    .await?;
+    let value: serde_json::Value =
+        serde_json::from_str(&stdout).map_err(|e| format!("Could not read that link: {e}"))?;
+    Ok(entries_of(&value).unwrap_or_else(|| {
+        let mut one = entry_of(&value);
+        one.url = value
+            .get("webpage_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or(url)
+            .to_string();
+        vec![one]
+    }))
+}
+
+/// A playlist's rows; `None` when the answer is a single video.
+fn entries_of(value: &serde_json::Value) -> Option<Vec<PlaylistEntry>> {
+    Some(value.get("entries")?.as_array()?.iter().map(entry_of).collect())
+}
+
+fn entry_of(e: &serde_json::Value) -> PlaylistEntry {
+    let id = e.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let url = e
+        .get("url")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("https://www.youtube.com/watch?v={id}"));
+    PlaylistEntry {
+        id,
+        title: e
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown track")
+            .to_string(),
+        url,
+        duration: e.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        thumbnail: best_thumbnail(e),
+        uploader: e
+            .get("uploader")
+            .or_else(|| e.get("channel"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    }
 }
 
 /// Resolves a free-text search to a real video the same way typing into
@@ -1218,17 +1289,23 @@ pub async fn download_to_path<F>(
     dest: &PathBuf,
     platform: crate::platform::Platform,
     access: Option<&PageAccess>,
+    skip_sponsors: bool,
     control: tokio::sync::watch::Receiver<Control>,
     on_progress: F,
 ) -> Result<(), String>
 where
     F: FnMut(f64, &str, Option<Transfer>) + Send,
 {
-    let ext = if format == "mp3" { "mp3" } else { "mp4" };
     let tag = work_tag();
-    let work = dest.with_file_name(format!("{tag}.{ext}"));
+    // A format's name is its extension.
+    let work = dest.with_file_name(format!("{tag}.{format}"));
 
-    let result = download_ladder(url, format, quality, codec, &work, platform, access, control, on_progress).await;
+    // SponsorBlock only knows YouTube.
+    let skip_sponsors = skip_sponsors && platform == crate::platform::Platform::YouTube;
+    let result = download_ladder(
+        url, format, quality, codec, &work, platform, access, skip_sponsors, control, on_progress,
+    )
+    .await;
 
     let result = result.and_then(|()| {
         std::fs::rename(&work, dest)
@@ -1241,7 +1318,32 @@ where
 /// The private name a download works under. Unique per download, and
 /// recognisable, so a leftover from a crash is obviously this app's.
 fn work_tag() -> String {
-    format!("yt2mp-partial-{}", uuid::Uuid::new_v4().simple())
+    format!("{PARTIAL}{}", uuid::Uuid::new_v4().simple())
+}
+
+const PARTIAL: &str = "yt2mp-partial-";
+
+/// Removes what downloads cut off by the app closing left in the download
+/// folder and its channel folders. Only files older than this run: the ones
+/// it is writing now carry the same name.
+pub fn clear_partials(dir: &std::path::Path, before: std::time::SystemTime) {
+    let clear = |dir: &std::path::Path| {
+        let mut folders = Vec::new();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                folders.push(entry.path());
+            } else if entry.file_name().to_string_lossy().starts_with(PARTIAL)
+                && meta.modified().is_ok_and(|m| m < before)
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        folders
+    };
+    for folder in clear(dir) {
+        clear(&folder);
+    }
 }
 
 /// Removes every file in `dest`'s folder that belongs to this download's
@@ -1276,17 +1378,27 @@ async fn download_ladder<F>(
     dest: &PathBuf,
     platform: crate::platform::Platform,
     access: Option<&PageAccess>,
+    mut skip_sponsors: bool,
     control: tokio::sync::watch::Receiver<Control>,
     mut on_progress: F,
 ) -> Result<(), String>
 where
     F: FnMut(f64, &str, Option<Transfer>) + Send,
 {
-    let selectors: Vec<String> = if format == "mp3" {
-        AUDIO_FALLBACKS.iter().map(|s| s.to_string()).collect()
-    } else {
-        video_format_fallbacks(quality, codec)
+    let selectors: Vec<String> = match format {
+        "mp3" => AUDIO_FALLBACKS.iter().map(|s| s.to_string()).collect(),
+        // The site's own stream or nothing: turning another one into M4A or
+        // Opus would only lose quality, and MP3 already covers that. Asked for
+        // again when refused: YouTube turns down a stream now and then and
+        // hands it over on the next request.
+        "m4a" => vec!["bestaudio[ext=m4a]".into(); 3],
+        "opus" => vec!["bestaudio[acodec=opus]".into(); 3],
+        _ => video_format_fallbacks(quality, codec),
     };
+    let segments = dest.with_extension("sponsors");
+    // Cover, title and artist. Given up on when writing them fails: the song
+    // matters more than its picture.
+    let mut tags = format != "mp4";
 
     // Set when the media has to come from a fallback server (see
     // src/cache_node.rs). Holds the extracted info with its URLs moved, which
@@ -1307,6 +1419,8 @@ where
             page.as_ref().map_or(&[], |p| p.args.as_slice()),
             format,
             selector,
+            tags,
+            skip_sponsors.then_some(segments.as_path()),
             dest,
             platform,
             control.clone(),
@@ -1315,11 +1429,38 @@ where
         .await;
 
         match result {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                if skip_sponsors {
+                    on_progress(97.0, "Cutting sponsors", None);
+                    crate::sponsor::cut(dest, &segments).await;
+                }
+                // The finished file's real size, for the row to show.
+                let saved = std::fs::metadata(dest).ok().map(|m| Transfer {
+                    downloaded: m.len(),
+                    speed: None,
+                    eta: None,
+                });
+                on_progress(100.0, "Saved", saved);
+                return Ok(());
+            }
             Err(e) => {
                 // A stop is the user's decision, not a failure to work around.
                 if e == "Download stopped" {
                     return Err(e);
+                }
+                // The extras must never cost the file itself.
+                let low = e.to_ascii_lowercase();
+                if skip_sponsors && low.contains("sponsorblock") {
+                    clear_attempt(dest);
+                    on_progress(0.0, "Sponsor list unavailable, retrying", None);
+                    skip_sponsors = false;
+                    continue;
+                }
+                if tags && low.contains("postprocessing") {
+                    clear_attempt(dest);
+                    on_progress(0.0, "Retrying without the cover", None);
+                    tags = false;
+                    continue;
                 }
                 // The server YouTube picked would not complete a handshake.
                 // Retry the same stream from the next server in its list,
@@ -1423,6 +1564,9 @@ async fn download_once<F>(
     page_args: &[String],
     format: &str,
     selector: &str,
+    tags: bool,
+    // Where to write the video's sponsor segments; `None` not to ask.
+    segments: Option<&std::path::Path>,
     dest: &PathBuf,
     platform: crate::platform::Platform,
     control: tokio::sync::watch::Receiver<Control>,
@@ -1436,7 +1580,7 @@ where
     cmd.args(platform_args(platform));
     cmd.args(page_args);
 
-    if format == "mp3" {
+    if format != "mp4" {
         // yt-dlp's own post-processing extracts and re-encodes the audio with
         // the bundled ffmpeg. The Electron build piped raw audio through a
         // separate ffmpeg process into an HTTP response because it had to
@@ -1448,10 +1592,14 @@ where
             "--no-playlist",
             "--extract-audio",
             "--audio-format",
-            "mp3",
+            format,
             "--audio-quality",
             "192K",
         ]);
+        if tags {
+            // JPG because players and car screens skip a WebP cover.
+            cmd.args(["--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"]);
+        }
     } else {
         cmd.args([
             "-f",
@@ -1460,6 +1608,11 @@ where
             "--merge-output-format",
             "mp4",
         ]);
+    }
+
+    if let Some(path) = segments {
+        cmd.args(["--use-postprocessor", "SponsorBlock:when=after_filter", "--print-to-file"]);
+        cmd.arg(crate::sponsor::TEMPLATE).arg(path);
     }
 
     cmd.args(ffmpeg_location_args());
@@ -1638,8 +1791,7 @@ where
 
     // Move yt-dlp's actual output (whose extension it chose) onto the exact
     // path the user picked in the save dialog.
-    let expected_ext = if format == "mp3" { "mp3" } else { "mp4" };
-    let produced = stem.with_extension(expected_ext);
+    let produced = stem.with_extension(format);
     if produced != *dest && produced.exists() {
         std::fs::rename(&produced, dest)
             .map_err(|e| format!("Could not save to the chosen location: {e}"))?;
@@ -1649,13 +1801,6 @@ where
         return Err("Download finished but the file is missing.".into());
     }
 
-    // The finished file's real size, for the row to show once it is saved.
-    let saved = std::fs::metadata(dest).map(|m| m.len()).ok().map(|len| Transfer {
-        downloaded: len,
-        speed: None,
-        eta: None,
-    });
-    on_progress(100.0, "Saved", saved);
     Ok(())
 }
 
@@ -1737,7 +1882,7 @@ mod tests {
                 let shown = shown.expect("both codecs exist at this height") as f64;
                 let dest = dir.join(format!("{codec:?}-{height}.mp4"));
                 let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
-                download_to_path(url, "mp4", Some(height), codec, &dest, yt, None, rx, |_, _, _| {})
+                download_to_path(url, "mp4", Some(height), codec, &dest, yt, None, false, rx, |_, _, _| {})
                     .await
                     .unwrap_or_else(|e| panic!("{codec:?} {height}p failed: {e}"));
                 let size = std::fs::metadata(&dest).unwrap().len() as f64;
@@ -1755,7 +1900,7 @@ mod tests {
         // No height asked for (what a playlist sends) still lands on H.264.
         let dest = dir.join("best.mp4");
         let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
-        download_to_path(url, "mp4", None, Codec::default(), &dest, yt, None, rx, |_, _, _| {})
+        download_to_path(url, "mp4", None, Codec::default(), &dest, yt, None, false, rx, |_, _, _| {})
             .await
             .expect("an unconstrained download works");
         assert!(codec_inside(&dest).contains("Video: h264"));
@@ -1793,6 +1938,7 @@ mod tests {
                 &dest,
                 crate::platform::Platform::YouTube,
                 None,
+                false,
                 rx,
                 |_, stage, transfer| {
                     // "Saved" carries the finished file's size, which a merge
@@ -1839,6 +1985,7 @@ mod tests {
             &kept,
             crate::platform::Platform::YouTube,
             None,
+            false,
             rx,
             |_, _, _| {},
         )
@@ -2287,5 +2434,83 @@ mod tests {
         assert_eq!(best_thumbnail(&v), "direct.jpg");
 
         assert_eq!(best_thumbnail(&serde_json::json!({})), "");
+    }
+
+    #[test]
+    fn only_old_partials_are_cleared() {
+        let dir = std::env::temp_dir().join("yt2mp-clear-partials");
+        let sub = dir.join("Channel");
+        std::fs::create_dir_all(&sub).unwrap();
+        let old = [dir.join("yt2mp-partial-a.mp3"), sub.join("yt2mp-partial-b.f137.mp4")];
+        let song = sub.join("yt2mp-Song.mp3");
+        for f in old.iter().chain([&song]) {
+            std::fs::write(f, b"x").unwrap();
+        }
+        // Everything is newer than an hour ago: nothing goes.
+        let hour = std::time::Duration::from_secs(3600);
+        clear_partials(&dir, std::time::SystemTime::now() - hour);
+        assert!(old.iter().all(|f| f.exists()));
+        clear_partials(&dir, std::time::SystemTime::now() + hour);
+        assert!(old.iter().all(|f| !f.exists()) && song.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn original_audio_is_offered_only_when_the_site_has_it() {
+        let formats = [
+            serde_json::json!({"ext":"m4a","acodec":"mp4a.40.2","vcodec":"none","filesize":100}),
+            serde_json::json!({"ext":"m4a","acodec":"mp4a.40.5","vcodec":"none","filesize":40}),
+            serde_json::json!({"ext":"webm","acodec":"opus","vcodec":"none"}),
+        ];
+        let names = |f: &[serde_json::Value]| -> Vec<(String, Option<u64>)> {
+            audio_options(f).into_iter().map(|o| (o.format, o.estimated_bytes)).collect()
+        };
+        assert_eq!(names(&formats), [("m4a".into(), Some(100)), ("opus".into(), None)]);
+        // A site with only a finished video has no sound of its own to save.
+        let muxed = [serde_json::json!({"ext":"mp4","acodec":"mp4a.40.2","vcodec":"avc1"})];
+        assert!(names(&muxed).is_empty());
+    }
+
+    /// Every audio format with its tags, and a sponsored video cut in each
+    /// container. Leaves the files in `%TEMP%/yt2mp-formats` to be looked at.
+    ///
+    /// ```text
+    /// cargo test --lib -- --ignored --nocapture audio_formats_and_sponsors
+    /// ```
+    #[tokio::test]
+    #[ignore = "hits the network"]
+    async fn audio_formats_and_sponsors() {
+        assert!(crate::binaries::use_bundled_for_tests());
+        let yt = crate::platform::Platform::YouTube;
+        let dir = std::env::temp_dir().join("yt2mp-formats");
+        std::fs::create_dir_all(&dir).unwrap();
+        for format in ["mp3", "m4a", "opus", "mp4"] {
+            for skip in [false, true] {
+                let dest = dir.join(format!("{}.{format}", if skip { "cut" } else { "whole" }));
+                let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
+                let mut stages = Vec::new();
+                download_to_path(
+                    "https://www.youtube.com/watch?v=0e3GPea1Tyg",
+                    format,
+                    Some(144),
+                    Codec::default(),
+                    &dest,
+                    yt,
+                    None,
+                    skip,
+                    rx,
+                    |_, stage, _| {
+                        if stages.last().map(String::as_str) != Some(stage) {
+                            stages.push(stage.to_string());
+                        }
+                    },
+                )
+                .await
+                .unwrap();
+                eprintln!("{} {:?}", dest.display(), stages);
+            }
+        }
+        let left = std::fs::read_dir(&dir).unwrap().flatten().count();
+        assert_eq!(left, 8, "nothing but the eight files is left behind");
     }
 }

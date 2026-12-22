@@ -183,7 +183,30 @@ export default function ResultCard({ info, downloads, onDownload, onStop }: Resu
           </div>
         </div>
 
-        <AdvancedPanel info={info} />
+        <AdvancedPanel info={info}>
+          {info.audioFormats.length > 0 ? (
+            <div>
+              <div className="format-group-label">Advanced choices</div>
+              <p className="codec-hint">
+                The original sound, saved as it is with nothing re-encoded. Best quality, but
+                MP3 plays in more places.
+              </p>
+              <div className="dllist">
+                {info.audioFormats.map((a) => (
+                  <DownloadRow
+                    key={a.format}
+                    label={a.format === "m4a" ? "M4A" : "Opus"}
+                    tags={["Original"]}
+                    size={a.estimatedBytes}
+                    state={rowStateOf(downloads[`${a.format}-auto`])}
+                    onStart={() => onDownload(a.format)}
+                    onCancel={() => onStop(`${a.format}-auto`)}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </AdvancedPanel>
       </div>
     </div>
   );

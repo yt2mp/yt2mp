@@ -5,6 +5,7 @@
 /// to the app's own webview and to nothing else.
 const COMMANDS: &[&str] = &[
     "fetch_info",
+    "link_brief",
     "start_download",
     "download_folder",
     "pick_media_files",
@@ -43,6 +44,8 @@ const COMMANDS: &[&str] = &[
     "tab_navigate",
     "tab_go",
     "tab_scan",
+    "tab_locked",
+    "set_tray",
     "tab_images",
     "clear_browsing_data",
 ];

@@ -47,6 +47,21 @@ function ToastCard({ toast }: { toast: Toast }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lives, hovered, leaving, toast.title, toast.body, toast.tone]);
 
+  // The newest action, not the one from the render the listener began in.
+  const onEnter = useRef<(() => void) | undefined>(undefined);
+  onEnter.current = leaving ? undefined : toast.actions?.find((a) => a.enter)?.onClick;
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!onEnter.current || enterIsTaken(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onEnter.current();
+    };
+    window.addEventListener("keydown", press, true);
+    return () => window.removeEventListener("keydown", press, true);
+  }, []);
+
   return (
     <div
       className={`toast toast-${toast.tone}${leaving ? " toast-out" : ""}`}
@@ -70,6 +85,7 @@ function ToastCard({ toast }: { toast: Toast }) {
                 onClick={a.onClick}
               >
                 {a.label}
+                {a.enter ? <kbd className="toast-kbd">Enter</kbd> : null}
               </button>
             ))}
           </div>
@@ -97,6 +113,14 @@ function ToastCard({ toast }: { toast: Toast }) {
       ) : null}
     </div>
   );
+}
+
+/// Whether Enter already means something where the keyboard is: a field with
+/// text in it, or a button reached with Tab. A button only clicked with the
+/// mouse still holds the focus, but nobody means it by Enter.
+function enterIsTaken(el: Element | null): boolean {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value !== "";
+  return !!el && el !== document.body && el.matches("select, :focus-visible");
 }
 
 /// One glyph per tone, drawn on the same 24 grid as the title bar icons.

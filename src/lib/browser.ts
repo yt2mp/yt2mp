@@ -10,7 +10,19 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { platform } from "@tauri-apps/plugin-os";
 import { loadPrefs, type SearchEngine } from "./prefs";
+
+/// The built-in browser runs on WebView2's child webviews, which are
+/// Windows-only for now. Elsewhere the title bar keeps the plain app name.
+/// The tray icon is Windows-only too, and asks the same question.
+export const BROWSER = (() => {
+  try {
+    return platform() === "windows";
+  } catch {
+    return false;
+  }
+})();
 
 export interface Tab {
   id: string;
@@ -324,7 +336,7 @@ export function searchQuery(url: string): string | null {
     const u = new URL(url);
     const google = /(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/search";
     const duck = u.hostname === "duckduckgo.com" && u.pathname === "/";
-    const bing = u.hostname.endsWith("bing.com") && u.pathname === "/search";
+    const bing = /(^|\.)bing\.com$/.test(u.hostname) && u.pathname === "/search";
     if (!google && !duck && !bing) return null;
     return u.searchParams.get("q");
   } catch {
