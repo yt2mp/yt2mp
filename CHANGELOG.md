@@ -3,6 +3,11 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.5 (2026-12-24)
+
+- Enter works again on "Download the copied link?". It did nothing when you came back to yt2mp
+  with the keyboard, or when the box still held the last link.
+
 ## 0.9.4 (2026-12-24)
 
 - YouTube links open in about 2 seconds instead of about 19, and a download right after Fetch

@@ -50,17 +50,33 @@ function ToastCard({ toast }: { toast: Toast }) {
   // The newest action, not the one from the render the listener began in.
   const onEnter = useRef<(() => void) | undefined>(undefined);
   onEnter.current = leaving ? undefined : toast.actions?.find((a) => a.enter)?.onClick;
+  // Whatever held the focus when the toast came up does not get Enter: coming
+  // back with Alt+Tab puts a focus ring on a button only ever clicked, and the
+  // link box still holds the last link. Moving, clicking or typing since does.
   useEffect(() => {
+    if (!toast.actions?.some((a) => a.enter)) return;
+    const start = document.activeElement;
+    let used = false;
+    const use = () => {
+      used = true;
+    };
     const press = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-      if (!onEnter.current || enterIsTaken(document.activeElement)) return;
+      const now = document.activeElement;
+      if (!onEnter.current || ((used || now !== start) && enterIsTaken(now))) return;
       e.preventDefault();
       e.stopPropagation();
       onEnter.current();
     };
     window.addEventListener("keydown", press, true);
-    return () => window.removeEventListener("keydown", press, true);
-  }, []);
+    window.addEventListener("input", use, true);
+    window.addEventListener("pointerdown", use, true);
+    return () => {
+      window.removeEventListener("keydown", press, true);
+      window.removeEventListener("input", use, true);
+      window.removeEventListener("pointerdown", use, true);
+    };
+  }, [toast]);
 
   return (
     <div
