@@ -16,7 +16,7 @@ converts to 34 formats, and has a browser built in. No account, no server, no ad
 
 **English** | [Türkçe](README.tr.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
-[Website](https://yt2mp.onrender.com) | [Download](https://github.com/yt2mp/yt2mp/releases/latest) | [Report a bug](https://github.com/yt2mp/yt2mp/issues)
+[Website](https://yt2mp.albis.dev) | [Download](https://github.com/yt2mp/yt2mp/releases/latest) | [Report a bug](https://github.com/yt2mp/yt2mp/issues)
 
 <img src=".github/assets/app-youtube.webp" alt="yt2mp fetching a YouTube video, with the MP3 and video quality options listed" width="720">
 
@@ -68,6 +68,7 @@ The installer ships three tools next to the app. None of them is proprietary.
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | extraction and download |
 | [FFmpeg](https://ffmpeg.org/) | GPL | merging, MP3 encoding, conversion |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | the JavaScript runtime yt-dlp needs for YouTube |
+| [Deno](https://github.com/denoland/deno) | MIT | optional: does the same job faster (Windows only) |
 
 Sources and the FFmpeg source offer: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -91,7 +92,8 @@ the request needs:
   which parts of a YouTube video are ads. It gets the first four characters of a scrambled
   form of the video's id, which thousands of videos share, not the link.
 - A copied link is read from the clipboard on your computer to offer it, and goes nowhere
-  unless you press Fetch. Settings, Downloads turns it off.
+  unless you press Fetch. Settings, Downloads turns it off. A link you paste into the box is
+  read right away, so its answer is ready sooner.
 
 Downloads, history and settings are stored on your computer and nowhere else. The AI
 features have a small daily allowance on the shared keys (5 searches and 5 Spotify

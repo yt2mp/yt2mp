@@ -65,9 +65,9 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
     // the request into a search query, then ytsearch1 (YouTube only).
     if mode == "ai" {
         let query = groq::refine_search_query(&clean).await;
-        let video = ytdlp::search_video_info(&query)
-            .await
-            .map_err(|_| "No results found for that search.".to_string())?;
+        let video = ytdlp::search_video_info(&query).await.map_err(|e| {
+            if e == platform::BOT_CHECK { e } else { "No results found for that search.".into() }
+        })?;
         return Ok(InfoResult::Video { video });
     }
 
@@ -402,20 +402,28 @@ async fn probe_files(paths: Vec<String>) -> Vec<ProbedFile> {
 /// can say which file it turned down and why.
 async fn probe_all(paths: Vec<PathBuf>) -> Vec<ProbedFile> {
     let mut out = Vec::new();
-    for path in paths {
-        out.push(match convert::probe(&path).await {
-            Ok(info) => ProbedFile::Ok { info },
-            Err(reason) => ProbedFile::Bad {
-                path: path.to_string_lossy().into_owned(),
-                name: path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                reason,
-            },
-        });
+    for group in paths.chunks(6) {
+        let running: Vec<_> = group.iter().cloned().map(|p| tokio::spawn(probe_one(p))).collect();
+        for file in running {
+            // Only a panic loses one, and that already went to the log.
+            out.extend(file.await.ok());
+        }
     }
     out
+}
+
+async fn probe_one(path: PathBuf) -> ProbedFile {
+    match convert::probe(&path).await {
+        Ok(info) => ProbedFile::Ok { info },
+        Err(reason) => ProbedFile::Bad {
+            path: path.to_string_lossy().into_owned(),
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            reason,
+        },
+    }
 }
 
 /// Saves an already-converted file somewhere else, via the save dialog.
@@ -605,8 +613,24 @@ async fn save_subs(
         url,
     ]);
     let time = std::time::Duration::from_secs(60 + 5 * wanted as u64);
-    let out = ytdlp::run_ytdlp_within(args, platform, time).await?;
-    let saved = out.matches("Writing video subtitles to").count();
+    let count = |out: String| out.matches("Writing video subtitles to").count();
+    let fast = ytdlp::fast_client_args(platform);
+    let mut saved = 0;
+    if !fast.is_empty() {
+        let args = [fast, args.clone()].concat();
+        match ytdlp::run_ytdlp_within(args, platform, time).await {
+            Ok(out) => saved = count(out),
+            Err(e) if e == platform::BOT_CHECK => return Err(e),
+            Err(_) => {}
+        }
+    }
+    if saved < wanted {
+        match ytdlp::run_ytdlp_within(args, platform, time).await {
+            Ok(out) => saved = saved.max(count(out)),
+            Err(e) if saved == 0 => return Err(e),
+            Err(_) => {}
+        }
+    }
     if saved < wanted {
         return Err(match saved {
             0 => "The site didn't hand over the subtitles. Try again in a minute.".into(),
@@ -840,10 +864,23 @@ async fn save_converted(app: AppHandle, path: String) -> Result<Option<String>, 
         return Ok(None);
     };
     let name = source.file_name().ok_or("Nothing to save.")?;
-    let dest = unique_path(&dir.join(name));
-    tokio::fs::copy(&source, &dest)
-        .await
-        .map_err(|_| "Couldn't save it to your download folder.".to_string())?;
+    let mut dest = unique_path(&dir.join(name));
+    // Instant on the same drive: the converted copy is only ever deleted.
+    let mut linked = std::fs::hard_link(&source, &dest);
+    // Another save took the name in between; never copy over its file.
+    while linked.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) {
+        let next = unique_path(&dir.join(name));
+        if next == dest {
+            break;
+        }
+        dest = next;
+        linked = std::fs::hard_link(&source, &dest);
+    }
+    if linked.is_err() {
+        tokio::fs::copy(&source, &dest)
+            .await
+            .map_err(|_| "Couldn't save it to your download folder.".to_string())?;
+    }
     Ok(Some(dest.to_string_lossy().into_owned()))
 }
 
@@ -1289,6 +1326,7 @@ pub fn run() {
             groq::set_app(app.handle().clone());
             clear_convert_workspace(app.handle());
             ytdlp::clear_cookie_files();
+            ytdlp::clear_info_files();
             if let Some(dir) = settings::download_dir() {
                 std::thread::spawn(move || ytdlp::clear_partials(&dir, started));
             }

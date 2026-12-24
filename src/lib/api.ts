@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { cancelQueued, runQueued } from "@/lib/queue";
+import { cancelQueued, describe, runQueued, stoppable } from "@/lib/queue";
 import { loadPrefs } from "@/lib/prefs";
 import { addHistory } from "@/lib/history";
 
@@ -169,11 +169,12 @@ export interface StartDownloadArgs {
  * deliberate user actions, and the UI treats them as such rather than as
  * failures.
  */
-export async function startDownload(args: StartDownloadArgs): Promise<string> {
-  const subfolder =
-    args.folder || (loadPrefs().folderByChannel ? args.uploader : null) || null;
-  const filePath = await runQueued(args, () =>
-    invoke<string>("start_download", {
+export async function startDownload(asked: StartDownloadArgs): Promise<string> {
+  let args = asked;
+  const byChannel = loadPrefs().folderByChannel;
+  const filePath = await runQueued(asked, async () => {
+    args = await named(asked);
+    return invoke<string>("start_download", {
       id: args.id,
       url: args.url,
       format: args.format,
@@ -182,14 +183,27 @@ export async function startDownload(args: StartDownloadArgs): Promise<string> {
       title: args.title,
       intoDir: args.intoDir ?? null,
       page: args.page ?? null,
-      subfolder,
+      subfolder: args.folder || (byChannel ? args.uploader : null) || null,
       skipSponsors: loadPrefs().skipSponsors,
-    })
-  );
+    });
+  });
   if (args.record) {
     addHistory({ ...args.record, title: args.title, format: args.format, quality: args.quality });
   }
   return filePath;
+}
+
+/** A pasted link whose title never came is asked for properly, or its file
+ *  would be named after the address. Done when its turn comes, so fifty links
+ *  are never fifty lookups at once; the download then reuses the answer. */
+async function named(args: StartDownloadArgs): Promise<StartDownloadArgs> {
+  if (args.title !== args.url) return args;
+  const data = await stoppable(args.id, fetchInfo(args.url, "link"));
+  if (data.kind !== "video") throw "Could not load this track.";
+  const { id, title, uploader, webpageUrl, thumbnail } = data.video;
+  const record = args.record && { ...args.record, videoId: id, thumbnail: thumbnail || args.record.thumbnail };
+  describe(args.id, { title, record });
+  return { ...args, url: webpageUrl || args.url, title, uploader, record };
 }
 
 /** Keeps yt2mp running beside the clock when its window is closed. */

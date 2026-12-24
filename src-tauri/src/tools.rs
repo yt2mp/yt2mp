@@ -15,6 +15,7 @@
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 
@@ -53,6 +54,9 @@ enum Archive {
     ZipFfmpeg,
     /// ffmpeg on Linux: a .tar.xz with the binary at `ffmpeg-*/ffmpeg`.
     TarFfmpeg,
+    /// yt-dlp on Windows: `yt-dlp.exe` beside its `_internal` folder. The
+    /// single-file build unpacks itself on every run, which costs seconds.
+    ZipYtdlp,
 }
 
 #[cfg(windows)]
@@ -61,9 +65,9 @@ fn tools() -> Vec<Tool> {
         Tool {
             base: "yt-dlp",
             label: "yt-dlp",
-            url: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
-            archive: None,
-            approx_mb: 17,
+            url: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip",
+            archive: Some(Archive::ZipYtdlp),
+            approx_mb: 20,
         },
         Tool {
             base: "qjs",
@@ -219,7 +223,9 @@ mod version_guard {
         // "ffmpeg.exe" is the name on disk, not something either file fetches,
         // so it is deliberately not among them.
         let interesting = |w: &str| {
-            w.ends_with(".zip")
+            // The script keeps the single-file yt-dlp for dev checkouts, and
+            // Deno is only ever fetched by the app.
+            (w.ends_with(".zip") && !w.contains("yt-dlp") && !w.contains("deno"))
                 || w.ends_with(".tar.xz")
                 || w == "yt-dlp.exe"
                 || w == "yt-dlp_linux"
@@ -319,7 +325,7 @@ pub async fn status(app: &AppHandle) -> ToolsStatus {
         // and the JS runtime were both absent, and the first-run download
         // would never be offered.
         let resolved = crate::binaries::resolve_now(app, t.base);
-        let present = root.join(binary_name(t.base)).exists()
+        let present = crate::binaries::downloaded(&root, t.base).is_some()
             || (resolved.is_absolute() && resolved.exists());
         if !present {
             missing.push(t.label.to_string());
@@ -337,11 +343,19 @@ pub async fn status(app: &AppHandle) -> ToolsStatus {
 
 /// Reads `yt-dlp --version`. Returns None if it cannot be run at all.
 pub async fn ytdlp_version() -> Option<String> {
+    version_of(crate::binaries::ytdlp_path()).await
+}
+
+async fn version_of(ytdlp: PathBuf) -> Option<String> {
     // base_command already sets CREATE_NO_WINDOW on Windows, so this never
     // flashes a console window.
-    let mut cmd = crate::ytdlp::base_command(crate::binaries::ytdlp_path());
+    let mut cmd = crate::ytdlp::base_command(ytdlp);
     cmd.arg("--version");
-    let out = cmd.output().await.ok()?;
+    cmd.kill_on_drop(true);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(60), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -399,12 +413,15 @@ async fn download(
             .map_err(|e| format!("Could not write {label}: {e}"))?;
         written += chunk.len() as u64;
         let frac = (written as f64 / total as f64).min(1.0);
-        emit(
-            app,
-            label,
-            base_percent + frac * span,
-            &format!("Downloading {label}"),
-        );
+        // No span: a background fetch, which must not move someone else's bar.
+        if span > 0.0 {
+            emit(
+                app,
+                label,
+                base_percent + frac * span,
+                &format!("Downloading {label}"),
+            );
+        }
     }
 
     file.flush()
@@ -481,7 +498,7 @@ async fn extract_ffmpeg(
     // expected" on a machine whose owner cannot read a log.
     let inner = match kind {
         Archive::ZipFfmpeg => unpacked.join("bin").join("ffmpeg.exe"),
-        Archive::TarFfmpeg => {
+        _ => {
             let in_bin = unpacked.join("bin").join("ffmpeg");
             if in_bin.exists() {
                 in_bin
@@ -499,6 +516,141 @@ async fn extract_ffmpeg(
     let _ = tokio::fs::remove_dir_all(&unpacked).await;
     let _ = tokio::fs::remove_file(archive).await;
     Ok(())
+}
+
+/// Unpacks yt-dlp beside the copy in use, checks that it runs, then swaps it
+/// in as `yt-dlp/`. Whatever was there keeps working if any step fails.
+async fn install_ytdlp(archive: &Path, root: &Path) -> Result<(), String> {
+    let (fresh, live, old) = (root.join("_yt-dlp-new"), root.join("yt-dlp"), root.join("_yt-dlp-old"));
+    let _ = tokio::fs::remove_dir_all(&fresh).await;
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    tokio::fs::create_dir_all(&fresh)
+        .await
+        .map_err(|e| format!("Could not unpack yt-dlp: {e}"))?;
+
+    let out = crate::ytdlp::base_command(PathBuf::from("tar"))
+        .arg("-xf").arg(archive).arg("-C").arg(&fresh)
+        .output()
+        .await
+        .map_err(|e| format!("Could not unpack yt-dlp: {e}"))?;
+    let _ = tokio::fs::remove_file(archive).await;
+    if !out.status.success() || version_of(fresh.join(binary_name("yt-dlp"))).await.is_none() {
+        let _ = tokio::fs::remove_dir_all(&fresh).await;
+        return Err("The new yt-dlp did not start, so the old one stays.".into());
+    }
+
+    // Windows refuses to rename a folder whose program is running, so a copy
+    // in use is never half replaced.
+    if live.exists() {
+        rename_patiently(&live, &old).await.map_err(|_| {
+            "yt-dlp is busy with a download. Try again when it is done.".to_string()
+        })?;
+    }
+    if let Err(e) = rename_patiently(&fresh, &live).await {
+        if old.exists() {
+            rename_patiently(&old, &live).await.map_err(|back| {
+                format!("Could not save yt-dlp ({e}) or put the old one back ({back}). Update yt-dlp again.")
+            })?;
+        }
+        return Err(format!("Could not save yt-dlp: {e}"));
+    }
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    Ok(())
+}
+
+/// Antivirus holds freshly written files for a moment, and Windows refuses to
+/// rename a folder meanwhile.
+async fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..4 {
+        if tokio::fs::rename(from, to).await.is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    tokio::fs::rename(from, to).await
+}
+
+/// Older installs, and the copy inside the installer, are the single-file
+/// `yt-dlp.exe`. Fetches the unpacked one in the background, once per run; the old one works until then.
+pub fn move_to_unpacked_ytdlp(app: &AppHandle) {
+    static TRIED: AtomicBool = AtomicBool::new(false);
+    let Some(root) = dir(app) else { return };
+    if !cfg!(windows) || TRIED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let unpacked = root.join("yt-dlp").join(binary_name("yt-dlp"));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // A damaged folder would hide the copy that came with the installer.
+        if unpacked.is_file() && version_of(unpacked).await.is_some() {
+            return;
+        }
+        let _ = update_ytdlp(&app).await;
+    });
+}
+
+const DENO_URL: &str =
+    "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip";
+/// From the release's own `.sha256sum` file.
+const DENO_SHA256: &str = "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d";
+
+/// Fetches Deno in the background, once per run and only after the required
+/// tools are in, so it never slows a first start. It is not one of
+/// [`tools`]: QuickJS does the same job, slower, whenever Deno is missing.
+///
+/// shortcut: Windows only (Deno ships zips, which Linux's `tar` cannot open)
+/// and never replaced once installed; put the version in the folder's name
+/// when a newer one is needed.
+pub fn fetch_deno(app: &AppHandle) {
+    static TRIED: AtomicBool = AtomicBool::new(false);
+    let Some(root) = dir(app) else { return };
+    if !cfg!(windows)
+        || !crate::binaries::ffmpeg_path().is_file()
+        || crate::binaries::deno_path().is_some()
+        || TRIED.swap(true, Ordering::Relaxed)
+    {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let archive = root.join("_deno.zip");
+        let mb44 = 44 * 1024 * 1024;
+        let got = download(&app, DENO_URL, &archive, "Deno", 0.0, 0.0, mb44).await;
+        if got.is_ok() && install_deno(&archive, &root, DENO_SHA256).await.is_ok() {
+            crate::binaries::init(&app);
+        }
+        let _ = tokio::fs::remove_file(&archive).await;
+    });
+}
+
+/// Unpacks Deno beside its final place and moves it in only once it is the
+/// file its makers published and it runs on this PC.
+async fn install_deno(archive: &Path, root: &Path, sha256: &str) -> Result<(), String> {
+    use sha2::Digest;
+    let bytes = tokio::fs::read(archive).await.map_err(|e| e.to_string())?;
+    let found: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    drop(bytes);
+    if found != sha256 {
+        return Err("The Deno download is not the published file.".into());
+    }
+
+    let fresh = root.join("_deno-new");
+    let _ = tokio::fs::remove_dir_all(&fresh).await;
+    tokio::fs::create_dir_all(&fresh).await.map_err(|e| e.to_string())?;
+    let out = crate::ytdlp::base_command(PathBuf::from("tar"))
+        .arg("-xf").arg(archive).arg("-C").arg(&fresh)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let runs = out.status.success() && version_of(fresh.join(binary_name("deno"))).await.is_some();
+    let done = match runs {
+        true => rename_patiently(&fresh, &root.join("deno")).await.map_err(|e| e.to_string()),
+        false => Err("Deno does not run on this PC.".into()),
+    };
+    if done.is_err() {
+        let _ = tokio::fs::remove_dir_all(&fresh).await;
+    }
+    done
 }
 
 /// Whether one tool should be fetched this run.
@@ -525,6 +677,11 @@ fn wanted(base: &str, force: &[String], present: bool) -> bool {
 /// ffmpeg rather than a downloaded one, pressing "update yt-dlp" would quietly
 /// start a 100 MB ffmpeg download and sit on "Updating…" for minutes.
 pub async fn ensure(app: &AppHandle, force: Vec<String>) -> Result<ToolsStatus, String> {
+    // One at a time: the background move and the update button would otherwise
+    // write the same files.
+    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _busy = BUSY.lock().await;
+
     let root = dir(app).ok_or("Could not work out where to keep the tools.")?;
     tokio::fs::create_dir_all(&root)
         .await
@@ -533,7 +690,7 @@ pub async fn ensure(app: &AppHandle, force: Vec<String>) -> Result<ToolsStatus, 
     let all = tools();
     let needed: Vec<&Tool> = all
         .iter()
-        .filter(|t| wanted(t.base, &force, root.join(binary_name(t.base)).exists()))
+        .filter(|t| wanted(t.base, &force, crate::binaries::downloaded(&root, t.base).is_some()))
         .collect();
 
     if needed.is_empty() {
@@ -558,10 +715,10 @@ pub async fn ensure(app: &AppHandle, force: Vec<String>) -> Result<ToolsStatus, 
             }
             Some(kind) => {
                 // Archives download to a temp name, then get unpacked.
-                let archive_path = root.join(if kind == Archive::ZipFfmpeg {
-                    "_ffmpeg.zip"
-                } else {
-                    "_ffmpeg.tar.xz"
+                let archive_path = root.join(match kind {
+                    Archive::ZipFfmpeg => "_ffmpeg.zip",
+                    Archive::TarFfmpeg => "_ffmpeg.tar.xz",
+                    Archive::ZipYtdlp => "_yt-dlp.zip",
                 });
                 download(
                     app,
@@ -573,8 +730,16 @@ pub async fn ensure(app: &AppHandle, force: Vec<String>) -> Result<ToolsStatus, 
                     approx_bytes,
                 )
                 .await?;
-                emit(app, t.label, base_percent + span * 0.9, "Unpacking ffmpeg");
-                extract_ffmpeg(&archive_path, &root, kind, &dest).await?;
+                emit(app, t.label, base_percent + span * 0.9, &format!("Unpacking {}", t.label));
+                if kind == Archive::ZipYtdlp {
+                    let done = install_ytdlp(&archive_path, &root).await;
+                    // Also after a failure: never keep a path that moved away.
+                    crate::binaries::init(app);
+                    done?;
+                    let _ = tokio::fs::remove_file(&dest).await;
+                } else {
+                    extract_ffmpeg(&archive_path, &root, kind, &dest).await?;
+                }
             }
         }
 
@@ -671,6 +836,72 @@ pub async fn check_ytdlp(_app: &AppHandle) -> Result<YtdlpCheck, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An old install keeps its single file until the unpacked copy is in, a
+    /// broken download changes nothing, and the unpacked copy then wins.
+    /// Needs an official zip: set YTDLP_ZIP to its path to run it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_unpacked_ytdlp_replaces_the_single_file() {
+        let root = std::env::temp_dir().join(format!("yt2mp-tools-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let single = root.join("yt-dlp.exe");
+        std::fs::write(&single, b"old").unwrap();
+        let zip = root.join("_yt-dlp.zip");
+
+        std::fs::write(&zip, b"not a zip").unwrap();
+        assert!(install_ytdlp(&zip, &root).await.is_err());
+        assert_eq!(crate::binaries::downloaded(&root, "yt-dlp"), Some(single.clone()));
+
+        if let Ok(real) = std::env::var("YTDLP_ZIP") {
+            // Twice: the first install, then an update over it.
+            for _ in 0..2 {
+                std::fs::copy(&real, &zip).unwrap();
+                install_ytdlp(&zip, &root).await.unwrap();
+                let now = crate::binaries::downloaded(&root, "yt-dlp").unwrap();
+                assert_eq!(now, root.join("yt-dlp").join("yt-dlp.exe"));
+                assert!(version_of(now).await.is_some());
+            }
+
+            // In use: the update is refused and the running copy stays whole.
+            let live = root.join("yt-dlp");
+            let mut busy = std::process::Command::new(live.join("yt-dlp.exe"))
+                .args(["--batch-file", "-"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            assert!(busy.try_wait().unwrap().is_none(), "should still be waiting for links");
+            std::fs::copy(&real, &zip).unwrap();
+            let refused = install_ytdlp(&zip, &root).await;
+            busy.kill().unwrap();
+            busy.wait().unwrap();
+            assert!(refused.unwrap_err().contains("busy"));
+            assert!(version_of(live.join("yt-dlp.exe")).await.is_some());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A zip that is not the published one is refused before it is unpacked;
+    /// the real one lands where `downloaded` looks. Needs the official zip:
+    /// set DENO_ZIP to its path to run the second half.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn only_the_published_deno_is_installed() {
+        let root = std::env::temp_dir().join(format!("yt2mp-deno-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let zip = root.join("_deno.zip");
+        std::fs::write(&zip, b"something else").unwrap();
+        assert!(install_deno(&zip, &root, DENO_SHA256).await.is_err());
+        assert_eq!(crate::binaries::downloaded(&root, "deno"), None);
+
+        if let Ok(real) = std::env::var("DENO_ZIP") {
+            install_deno(Path::new(&real), &root, DENO_SHA256).await.unwrap();
+            let now = crate::binaries::downloaded(&root, "deno").unwrap();
+            assert_eq!(now, root.join("deno").join("deno.exe"));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// First run: nothing is installed, so everything absent gets fetched and
     /// anything already there is left alone.

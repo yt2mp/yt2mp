@@ -5,7 +5,7 @@
 //! There is no child server any more, so resolution happens once here and the
 //! rest of the app just asks for the path.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use tauri::{AppHandle, Manager};
 
@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager};
 static YTDLP: RwLock<Option<PathBuf>> = RwLock::new(None);
 static FFMPEG: RwLock<Option<PathBuf>> = RwLock::new(None);
 static QJS: RwLock<Option<PathBuf>> = RwLock::new(None);
+static DENO: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 /// yt-dlp/ffmpeg ship as `.exe` on Windows and as plain ELF binaries on Linux.
 fn binary_name(base: &str) -> String {
@@ -38,6 +39,15 @@ pub fn resolve_now(app: &AppHandle, base: &str) -> PathBuf {
     resolve(app, base)
 }
 
+/// A tool in the downloads folder, if it is there: its own unpacked folder
+/// first (`yt-dlp/yt-dlp.exe`), then the plain file.
+pub fn downloaded(tools: &Path, base: &str) -> Option<PathBuf> {
+    let name = binary_name(base);
+    [tools.join(base).join(&name), tools.join(&name)]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
 fn resolve(app: &AppHandle, base: &str) -> PathBuf {
     let name = binary_name(base);
 
@@ -47,8 +57,7 @@ fn resolve(app: &AppHandle, base: &str) -> PathBuf {
     // bundled resource shadowing a freshly downloaded one would make that
     // button appear to do nothing.
     if let Some(tools) = crate::tools::dir(app) {
-        let downloaded = tools.join(&name);
-        if downloaded.exists() {
+        if let Some(downloaded) = downloaded(&tools, base) {
             return downloaded;
         }
     }
@@ -114,6 +123,9 @@ pub fn init(app: &AppHandle) {
     *YTDLP.write().unwrap() = Some(ytdlp);
     *FFMPEG.write().unwrap() = Some(ffmpeg);
     *QJS.write().unwrap() = Some(qjs);
+    *DENO.write().unwrap() = crate::tools::dir(app).and_then(|d| downloaded(&d, "deno"));
+    crate::tools::move_to_unpacked_ytdlp(app);
+    crate::tools::fetch_deno(app);
 }
 
 fn cached(slot: &RwLock<Option<PathBuf>>, fallback: &str) -> PathBuf {
@@ -148,4 +160,9 @@ pub fn ffmpeg_path() -> PathBuf {
 
 pub fn qjs_path() -> PathBuf {
     cached(&QJS, "qjs")
+}
+
+/// `None` until it has been fetched; everything works without it, slower.
+pub fn deno_path() -> Option<PathBuf> {
+    DENO.read().unwrap().clone()
 }

@@ -599,16 +599,17 @@ async fn hardware_encoder(codec: VideoCodec) -> Option<&'static str> {
     {
         return *found;
     }
-    let listed = crate::ytdlp::base_command(ffmpeg())
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .await
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    // All at once, answers read in order of preference: a card's driver takes
+    // up to a second to start, and most machines have only the last one.
+    let tests: Vec<_> = HARDWARE
+        .iter()
+        .filter(|(_, c)| *c == codec)
+        .map(|(name, _)| (*name, tokio::spawn(hardware_works(name))))
+        .collect();
     let mut found = None;
-    for (name, c) in HARDWARE {
-        if *c == codec && listed.contains(name) && hardware_works(name).await {
-            found = Some(*name);
+    for (name, test) in tests {
+        if test.await.unwrap_or(false) {
+            found = Some(name);
             break;
         }
     }
@@ -616,7 +617,17 @@ async fn hardware_encoder(codec: VideoCodec) -> Option<&'static str> {
     found
 }
 
-async fn hardware_works(name: &str) -> bool {
+/// How to encode when the streams can't be moved as they are.
+async fn encode_plan(target: Target, opts: &Options) -> Plan {
+    match target.video_codec(opts.video_codec) {
+        Some(codec) if target.is_video() => hardware_encoder(codec)
+            .await
+            .map_or(Plan::Software, Plan::Hardware),
+        _ => Plan::Software,
+    }
+}
+
+async fn hardware_works(name: &'static str) -> bool {
     let mut cmd = crate::ytdlp::base_command(ffmpeg());
     cmd.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
         .arg("color=c=black:s=640x360:r=30:d=0.5")
@@ -1336,24 +1347,18 @@ where
         (end - opts.start.unwrap_or(0.0)).max(0.1)
     });
 
-    // Fastest first; each later plan is the fallback for the one before.
-    let mut plans = Vec::new();
-    if !generated_picture && copy_allowed(target, opts, &info) {
-        plans.push(Plan::Copy);
-    }
-    if target.is_video() {
-        if let Some(codec) = target.video_codec(opts.video_codec) {
-            if let Some(encoder) = hardware_encoder(codec).await {
-                plans.push(Plan::Hardware(encoder));
-            }
-        }
-    }
-    plans.push(Plan::Software);
+    // Fastest first; each later plan is the fallback for the one before. The
+    // graphics card is only looked for once a copy is out of the question:
+    // finding it takes longer than most copies.
+    let mut plan = if !generated_picture && copy_allowed(target, opts, &info) {
+        Plan::Copy
+    } else {
+        encode_plan(target, opts).await
+    };
 
-    for (i, plan) in plans.iter().enumerate() {
-        let last = i + 1 == plans.len();
+    loop {
         match run_plan(
-            *plan,
+            plan,
             source,
             dest,
             target,
@@ -1383,16 +1388,17 @@ where
                 // A copy that ffmpeg would not mux, or a card that choked on
                 // this file: the next plan starts from a clean slate.
                 let _ = std::fs::remove_file(dest);
-                if matches!(plan, Plan::Hardware(_)) {
-                    HARDWARE_BROKEN.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                if last {
-                    return Err(explain(&stderr, &name, target));
-                }
+                plan = match plan {
+                    Plan::Copy => encode_plan(target, opts).await,
+                    Plan::Hardware(_) => {
+                        HARDWARE_BROKEN.store(true, std::sync::atomic::Ordering::Relaxed);
+                        Plan::Software
+                    }
+                    Plan::Software => return Err(explain(&stderr, &name, target)),
+                };
             }
         }
     }
-    unreachable!("the software plan is always last")
 }
 
 /// How one attempt ended, when it did not succeed.

@@ -162,6 +162,10 @@ pub const LOCKED: &str = "This video is protected by the site (DRM), so it can't
 /// about what to do. The raw text is still worth keeping for genuinely
 /// unknown failures — a vague generic message is worse than a specific
 /// technical one.
+/// Asking again only makes this last longer, so whoever gets it stops. The
+/// screens know it by its exact words, see src/lib/queue.ts.
+pub const BOT_CHECK: &str = "YouTube is asking this connection to prove it's not a robot. Wait a while, then try again.";
+
 pub fn explain_error(raw: &str, platform: Platform) -> String {
     // yt-dlp warns on its way to an error, and a warning can name a different
     // problem from the one it stopped on. Instagram runs warn "API is not
@@ -181,6 +185,12 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
 
     if lower.contains("drm protect") {
         return LOCKED.into();
+    }
+
+    // Before the login branch: YouTube words it as "Sign in to confirm you're
+    // not a bot", and signing in is not what helps. Only YouTube says this.
+    if raw == BOT_CHECK || lower.contains("not a bot") {
+        return BOT_CHECK.into();
     }
 
     // A handshake that failed even after moving to a fallback server (see
@@ -273,6 +283,11 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
         return "That post doesn't exist any more, or the link is wrong.".into();
     }
 
+    // MP3 asked of a silent clip, common on Instagram.
+    if lower.contains("unable to obtain file audio codec") {
+        return "That video has no sound, so there's no MP3 to make.".into();
+    }
+
     // A photo or photo-carousel post. yt-dlp only saves video, and there is
     // nothing to convert to MP3 either.
     if lower.contains("there is no video in this post") {
@@ -360,6 +375,22 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The screens stop a whole list on these exact words, so they are spelled
+    /// in both places. Telling twice must not change them: yt-dlp's errors are
+    /// explained where they are read and again where they are shown.
+    #[test]
+    fn a_robot_check_is_told_as_one() {
+        let raw = "WARNING: [youtube] x: No title found\nERROR: [youtube] x: Sign in to confirm you\u{2019}re not a bot. Use --cookies";
+        for p in [Platform::YouTube, Platform::Other] {
+            assert_eq!(explain_error(raw, p), BOT_CHECK);
+            assert_eq!(explain_error(BOT_CHECK, p), BOT_CHECK);
+        }
+        assert_ne!(explain_error("ERROR: [youtube] x: Sign in to confirm your age.", Platform::YouTube), BOT_CHECK);
+        let silent = "ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe";
+        assert!(explain_error(silent, Platform::Instagram).contains("no sound"));
+        assert!(include_str!("../../src/lib/queue.ts").contains(BOT_CHECK));
+    }
 
     /// A post that needs a login warns about the API first. The warning must
     /// not turn a private post into "Instagram is blocking downloads".

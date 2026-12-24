@@ -12,7 +12,7 @@ import {
   type VideoInfo,
 } from "@/lib/api";
 import { savePrefs, usePrefs } from "@/lib/prefs";
-import { useJobs, WAITING, type Job } from "@/lib/queue";
+import { BOT_CHECK, useJobs, WAITING, type Job } from "@/lib/queue";
 import { tabForUrl } from "@/lib/sources";
 import Thumb from "@/components/Thumb";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
@@ -90,14 +90,7 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
     patch(entry.id, { download: { id, format, done: false, error: null, filePath: null } });
 
     try {
-      let info = tracks[entry.id]?.info;
-      // A pasted link whose title never came: ask properly, or the file would
-      // be named after its address.
-      if (!info && entry.title === entry.url) {
-        const data = await fetchInfo(entry.url, "link");
-        if (data.kind !== "video") throw "Could not load this track.";
-        info = data.video;
-      }
+      const info = tracks[entry.id]?.info;
       const title = isSpotify(entry) && entry.uploader ? `${entry.uploader} - ${entry.title}` : entry.title;
       const filePath = await startDownload({
         id,
@@ -220,7 +213,7 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
               Stop
             </button>
           </div>
-          <div className="bulk-track">{now?.entry.title}</div>
+          <div className="bulk-track">{jobOf(now?.dl)?.title ?? now?.entry.title}</div>
           <div className="bulk-meter">
             <div className="bulk-meter-fill" style={{ width: `${(settled / run.length) * 100}%` }} />
           </div>
@@ -249,7 +242,9 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
           </div>
           {failed.length > 0 ? (
             <ul className="bulk-failed">
-              {failed.map((f) => (
+              {/* One reason for all of them, said once. */}
+              {failed.some((f) => f.dl!.error === BOT_CHECK) ? <li>{BOT_CHECK}</li> : null}
+              {failed.filter((f) => f.dl!.error !== BOT_CHECK).map((f) => (
                 <li key={f.entry.id}>
                   <span className="bulk-failed-title">{f.entry.title}</span>: {f.dl!.error}
                 </li>

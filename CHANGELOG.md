@@ -3,6 +3,22 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.4 (2026-12-24)
+
+- YouTube links open in about 2 seconds instead of about 19, and a download right after Fetch
+  no longer asks YouTube again.
+- On Windows yt-dlp now runs unpacked, which starts faster. yt2mp also fetches Deno in the
+  background (44 MB, about 100 MB on disk): it solves YouTube's puzzle in seconds when the
+  quick way is closed. Without it everything still works, slower.
+- A link YouTube turned down is thrown away and asked for again, instead of failing for an hour.
+- When YouTube asks for a robot check, yt2mp says so and stops asking. Before, it kept trying
+  and told you to sign in.
+- Long lists of links are read a few at a time instead of all at once. Stop also ends the ones
+  still being looked up, and links without a title can be downloaded right away.
+- Instagram and X posts with several videos download the first one instead of failing.
+- Asking for an MP3 of a silent video says that it has no sound.
+- AI search and Spotify matching use the site's new address, yt2mp.albis.dev.
+
 ## 0.9.3 (2026-12-22)
 
 - Downloads wait in one line and go on while you use other tabs. The new button in the title

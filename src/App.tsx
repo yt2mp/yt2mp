@@ -72,7 +72,8 @@ function shortcutOf(e: KeyboardEvent): KeyName | null {
 }
 import { look } from "@/lib/updater";
 import { linksIn } from "@/lib/links";
-import { takeUnfinished, useTransferring } from "@/lib/queue";
+import { lookAhead, lookUp } from "@/lib/ahead";
+import { BOT_CHECK, takeUnfinished, useTransferring } from "@/lib/queue";
 import DownloadsButton from "@/components/DownloadsPanel";
 import { offerUpdate } from "@/lib/updateFlow";
 import { loadPrefs, usePrefs } from "@/lib/prefs";
@@ -329,8 +330,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Which fetch the screen belongs to; an answer to an older one is dropped.
+  const fetchRun = useRef(0);
+
   async function loadInfo(targetUrl: string, targetMode: Mode) {
     const clean = targetUrl.trim();
+    const run = ++fetchRun.current;
+    setLoading(false);
     setError(null);
     setInfo(null);
     setPlaylist(null);
@@ -357,27 +363,31 @@ export default function App() {
         : null;
 
     try {
-      const data = await fetchInfo(clean, targetMode);
+      const data = await (targetMode === "ai" ? fetchInfo(clean, "ai") : lookUp(clean, fetchInfo));
+      if (run !== fetchRun.current) return;
       if (data.kind === "playlist") {
         setPlaylist(data.playlist);
       } else {
         setInfo(data.video);
       }
     } catch (err) {
+      if (run !== fetchRun.current) return;
       setError(typeof err === "string" ? err : "Something went wrong.");
     } finally {
       if (phraseTimer) clearInterval(phraseTimer);
-      setLoading(false);
+      if (run === fetchRun.current) setLoading(false);
     }
   }
 
   /// Shows the list at once, each row under its address, and fills in titles
-  /// as the links answer, six at a time. Rows are read without their formats
-  /// (about 3 s a link instead of 10-25 s); a row works those out when it is
-  /// downloaded. A link that is itself a playlist or album opens out into its
-  /// tracks. Spotify goes the long way: yt-dlp cannot read it.
+  /// as the links answer. Rows are read without their formats; a row works
+  /// those out when it is downloaded. A link that is itself a playlist or
+  /// album opens out into its tracks. Spotify goes the long way: yt-dlp cannot
+  /// read it. YouTube, which Spotify songs come from too, is asked two at a
+  /// time with a breath between, and no more at all once it doubts us.
   function loadLinks(links: string[], targetMode: Mode) {
     const id = `links-${Date.now()}`;
+    const run = fetchRun.current;
     setPlaylist({
       id,
       title: `${links.length} links`,
@@ -387,10 +397,10 @@ export default function App() {
       setPlaylist((p) =>
         p?.id === id ? { ...p, entries: p.entries.flatMap((e) => (e.url === url ? entries(e) : [e])) } : p
       );
-    let next = 0;
-    const worker = async () => {
-      while (next < links.length) {
-        const url = links[next++];
+    const careful = (url: string) => ["youtube", "spotify"].includes(tabForUrl(url) ?? "");
+    const reader = async (waiting: string[], pause: number) => {
+      while (waiting.length > 0 && run === fetchRun.current) {
+        const url = waiting.shift()!;
         try {
           if (tabForUrl(url) === "spotify") {
             const data = await fetchInfo(url, targetMode);
@@ -404,11 +414,20 @@ export default function App() {
             fill(url, (e) => (rows.length === 1 ? [{ ...rows[0], id: e.id, url: rows[0].url || e.url }] : rows));
           }
         } catch (err) {
+          if (err === BOT_CHECK) {
+            waiting.length = 0;
+            toast({ id: "robot", tone: "warn", title: "YouTube stopped answering", body: BOT_CHECK });
+            return;
+          }
           fill(url, (e) => [{ ...e, uploader: typeof err === "string" ? err : "Couldn't read this link." }]);
         }
+        await new Promise((r) => setTimeout(r, pause));
       }
     };
-    for (let i = 0; i < 6; i++) void worker();
+    const slow = links.filter(careful);
+    const rest = links.filter((l) => !careful(l));
+    for (let i = 0; i < 2; i++) void reader(slow, 500);
+    for (let i = 0; i < 4; i++) void reader(rest, 0);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -458,6 +477,8 @@ export default function App() {
       return;
     }
 
+    fetchRun.current++;
+    setLoading(false);
     setTab(next);
     setUrl("");
     setError(null);
@@ -814,6 +835,8 @@ export default function App() {
                 if (links.length > 1) {
                   e.preventDefault();
                   handleUrlChange(links.join(" "));
+                } else if (links.length === 1) {
+                  lookAhead(links[0], fetchInfo);
                 }
               }}
               className="url-input"

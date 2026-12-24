@@ -1,6 +1,6 @@
 [package]
 name = "yt2mp"
-version = "0.9.3"
+version = "0.9.4"
 description = "Ad-free YouTube to MP3/MP4 downloader"
 authors = ["Albis0"]
 license = "GPL-3.0-or-later"
@@ -41,6 +41,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "s
 # build doesn't need OpenSSL present on the machine.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 uuid = { version = "1", features = ["v4"] }
+# Checks that the downloaded Deno is the published file.
+sha2 = "0.11"
 dirs = "5"
 # Tab favicons arrive from WebView2 as PNG bytes and go to the UI as data URLs.
 base64 = "0.22"

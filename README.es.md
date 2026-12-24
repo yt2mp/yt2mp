@@ -16,7 +16,7 @@ convierte a 34 formatos y trae un navegador integrado. Sin cuenta, sin servidor,
 
 [English](README.md) | [Türkçe](README.tr.md) | **Español** | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
-[Sitio web](https://yt2mp.onrender.com) | [Descargar](https://github.com/yt2mp/yt2mp/releases/latest) | [Informar de un error](https://github.com/yt2mp/yt2mp/issues)
+[Sitio web](https://yt2mp.albis.dev) | [Descargar](https://github.com/yt2mp/yt2mp/releases/latest) | [Informar de un error](https://github.com/yt2mp/yt2mp/issues)
 
 <img src=".github/assets/app-youtube.webp" alt="yt2mp obteniendo un vídeo de YouTube, con las opciones de MP3 y calidad de vídeo" width="720">
 
@@ -71,6 +71,7 @@ El instalador trae tres herramientas junto a la app. Ninguna es propietaria.
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | extracción y descarga |
 | [FFmpeg](https://ffmpeg.org/) | GPL | unir, codificar MP3, convertir |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | el entorno JavaScript que yt-dlp necesita para YouTube |
+| [Deno](https://github.com/denoland/deno) | MIT | opcional: resuelve lo mismo más rápido (solo Windows) |
 
 Fuentes y oferta de código fuente de FFmpeg: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

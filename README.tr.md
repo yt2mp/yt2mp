@@ -16,7 +16,7 @@ içinde tarayıcısı olan ücretsiz masaüstü uygulaması. Hesap yok, sunucu y
 
 [English](README.md) | **Türkçe** | [Español](README.es.md) | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
-[Web sitesi](https://yt2mp.onrender.com) | [İndir](https://github.com/yt2mp/yt2mp/releases/latest) | [Hata bildir](https://github.com/yt2mp/yt2mp/issues)
+[Web sitesi](https://yt2mp.albis.dev) | [İndir](https://github.com/yt2mp/yt2mp/releases/latest) | [Hata bildir](https://github.com/yt2mp/yt2mp/issues)
 
 <img src=".github/assets/app-youtube.webp" alt="yt2mp bir YouTube videosunu çekiyor, MP3 ve video kalite seçenekleri listeleniyor" width="720">
 
@@ -69,6 +69,7 @@ Yükleyici uygulamanın yanında üç araç taşır. Hiçbiri kapalı kaynak de�
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | çıkarma ve indirme |
 | [FFmpeg](https://ffmpeg.org/) | GPL | birleştirme, MP3 kodlama, dönüştürme |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | yt-dlp'nin YouTube için ihtiyaç duyduğu JavaScript çalıştırıcısı |
+| [Deno](https://github.com/denoland/deno) | MIT | isteğe bağlı: aynı işi daha hızlı yapar (yalnızca Windows) |
 
 Kaynaklar ve FFmpeg kaynak kodu teklifi: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

@@ -69,7 +69,7 @@ fn server_down() -> bool {
 
 async fn ask_server(path: &str, mut payload: serde_json::Value) -> Result<String, Remote> {
     let base =
-        std::env::var("YT2MP_AI_URL").unwrap_or_else(|_| "https://yt2mp.onrender.com".into());
+        std::env::var("YT2MP_AI_URL").unwrap_or_else(|_| "https://yt2mp.albis.dev".into());
     payload["install"] = json!(quota::install_id());
     let failed = |why: String| {
         DOWN_SINCE.store(now(), Ordering::Relaxed);

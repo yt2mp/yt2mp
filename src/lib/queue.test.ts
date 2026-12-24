@@ -16,7 +16,7 @@ mock.module("@tauri-apps/api/event", () => ({ emit: async () => {}, listen: asyn
 const KEY = "yt2mp.queue.v1";
 const left = { id: "old", url: "u0", title: "Left over", format: "mp3" as const };
 disk.set(KEY, JSON.stringify([left]));
-const { runQueued, cancelQueued, takeUnfinished } = await import("./queue");
+const { BOT_CHECK, runQueued, cancelQueued, stoppable, takeUnfinished } = await import("./queue");
 
 const saved = () => JSON.parse(disk.get(KEY)!).map((j: { id: string }) => j.id);
 const job = (id: string, url = id) => ({ id, url, title: id, format: "mp3" as const });
@@ -51,4 +51,37 @@ test("a failed download lets the next one through", async () => {
   const next = runQueued(job("next"), async () => "next.mp3");
   expect(bad).rejects.toBe("No luck");
   expect(await next).toBe("next.mp3");
+});
+
+test("a robot check ends the waiting YouTube ones, and only those", async () => {
+  const yt = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+  const ran: string[] = [];
+  const first = runQueued(job("y1", yt("1")), async () => { throw BOT_CHECK; });
+  const second = runQueued(job("y2", yt("2")), async () => { ran.push("y2"); return ""; });
+  const other = runQueued(job("tt", "https://www.tiktok.com/@a/video/1"), async () => { ran.push("tt"); return ""; });
+  const ends = await Promise.allSettled([first, second, other]);
+  expect(ends.map((e) => e.status)).toEqual(["rejected", "rejected", "fulfilled"]);
+  expect((ends[1] as PromiseRejectedResult).reason).toBe(BOT_CHECK);
+  expect(ran).toEqual(["tt"]);
+});
+
+test("Stop works while a link is still being looked up", async () => {
+  let reached = false;
+  const run = runQueued(job("slow"), async () => {
+    await stoppable("slow", new Promise(() => {}));
+    reached = true;
+    return "";
+  });
+  expect(cancelQueued("slow")).toBe(true);
+  expect(run).rejects.toBe("Download stopped");
+  await Bun.sleep(1);
+  expect(reached).toBe(false);
+  // Once the look is over, stopping is Rust's job again.
+  const quick = runQueued(job("quick"), async () => {
+    await stoppable("quick", Promise.resolve(1));
+    await Bun.sleep(1);
+    expect(cancelQueued("quick")).toBe(false);
+    return "ok";
+  });
+  expect(await quick).toBe("ok");
 });

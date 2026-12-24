@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { DownloadProgress, StartDownloadArgs } from "@/lib/api";
 import { loadPrefs } from "@/lib/prefs";
+import { tabForUrl } from "@/lib/sources";
 
 export type JobState = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -21,10 +22,14 @@ export interface Job extends StartDownloadArgs {
 /// throttled, and then every one of them fails instead of one.
 const AT_ONCE = 1;
 export const WAITING = "Waiting in line";
+/// YouTube doubts this connection; the same words as BOT_CHECK in platform.rs.
+/// Every further request makes it last longer.
+export const BOT_CHECK =
+  "YouTube is asking this connection to prove it's not a robot. Wait a while, then try again.";
 
 let jobs: Job[] = [];
 const starts = new Map<string, () => void>();
-const cancels = new Map<string, () => void>();
+const cancels = new Map<string, (why?: string) => void>();
 let running = 0;
 /// Finished since the last notice, for the one notice when the line empties.
 let finished: Job[] = [];
@@ -106,11 +111,11 @@ export function runQueued(
   save();
 
   return new Promise<string>((resolve, reject) => {
-    cancels.set(job.id, () => {
+    cancels.set(job.id, (why) => {
       starts.delete(job.id);
       cancels.delete(job.id);
-      set(job.id, { state: "stopped" });
-      reject("Download stopped");
+      set(job.id, why ? { state: "failed", error: why } : { state: "stopped" });
+      reject(why ?? "Download stopped");
     });
     starts.set(job.id, async () => {
       cancels.delete(job.id);
@@ -126,6 +131,13 @@ export function runQueued(
           error: error === "Download stopped" || error === "Save cancelled" ? null : error,
         });
         reject(err);
+        // The rest of the line would only be refused too. They end as failed,
+        // which keeps them on screen with "Try again".
+        if (error === BOT_CHECK) {
+          for (const j of jobs) {
+            if (j.state === "waiting" && ["youtube", "spotify"].includes(tabForUrl(j.url) ?? "")) cancels.get(j.id)?.(BOT_CHECK);
+          }
+        }
       } finally {
         running--;
         const ended = jobs.find((j) => j.id === job.id);
@@ -139,6 +151,23 @@ export function runQueued(
     // land after Rust's first one and stick "Waiting" on a running row.
     if (starts.has(job.id)) void emit("download:progress", { id: job.id, percent: 0, stage: WAITING });
   });
+}
+
+/// Work a running download does before Rust knows about it. Stop ends the wait
+/// at once; the answer, when it comes, is dropped.
+export function stoppable<T>(id: string, work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    cancels.set(id, () => {
+      cancels.delete(id);
+      reject("Download stopped");
+    });
+    work.then(resolve, reject).finally(() => cancels.delete(id));
+  });
+}
+
+/// Fills in what a job was missing when it joined the line.
+export function describe(id: string, what: Pick<Job, "title" | "record">) {
+  changed(jobs.map((j) => (j.id === id ? { ...j, ...what } : j)));
 }
 
 /// Takes a download out of the line before it starts. False once it runs:

@@ -16,7 +16,7 @@
 
 [English](README.md) | [Türkçe](README.tr.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | **Русский**
 
-[Сайт](https://yt2mp.onrender.com) | [Скачать](https://github.com/yt2mp/yt2mp/releases/latest) | [Сообщить об ошибке](https://github.com/yt2mp/yt2mp/issues)
+[Сайт](https://yt2mp.albis.dev) | [Скачать](https://github.com/yt2mp/yt2mp/releases/latest) | [Сообщить об ошибке](https://github.com/yt2mp/yt2mp/issues)
 
 <img src=".github/assets/app-youtube.webp" alt="yt2mp получает видео с YouTube, показаны варианты MP3 и качества видео" width="720">
 
@@ -70,6 +70,7 @@
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | получение и загрузка |
 | [FFmpeg](https://ffmpeg.org/) | GPL | склейка, кодирование MP3, конвертация |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT | среда JavaScript, нужная yt-dlp для YouTube |
+| [Deno](https://github.com/denoland/deno) | MIT | необязательно: делает то же самое быстрее (только Windows) |
 
 Источники и предложение исходного кода FFmpeg: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

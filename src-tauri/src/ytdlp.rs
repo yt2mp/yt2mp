@@ -11,7 +11,7 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::binaries::{ffmpeg_path, qjs_path, ytdlp_path};
+use crate::binaries::{deno_path, ffmpeg_path, qjs_path, ytdlp_path};
 
 /// Without a deadline, a yt-dlp call stuck on a slow or dead network path
 /// hangs the "Fetching…" UI indefinitely instead of surfacing an error the
@@ -57,7 +57,9 @@ pub fn base_command(program: PathBuf) -> Command {
     cmd.env("PYTHONIOENCODING", "utf-8");
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        // A lookup that timed out must not go on asking the site.
+        .kill_on_drop(true);
     cmd
 }
 
@@ -72,13 +74,21 @@ pub fn base_command(program: PathBuf) -> Command {
 /// and quickjs; quickjs is by far the smallest at ~2MB (deno is ~100MB), and
 /// it solves the challenge correctly — verified against a 4K video, which
 /// lists every DASH format up to 2160p60 with it and none without it.
+///
+/// Deno solves the same puzzle in 2 s instead of 16, so it is fetched in the
+/// background (`tools::fetch_deno`). yt-dlp prefers it whenever both are named
+/// and goes on with quickjs when it is missing.
 fn js_runtime_args() -> Vec<String> {
     let path = qjs_path();
     if path.exists() {
-        vec![
+        let mut args = vec![
             "--js-runtimes".into(),
             format!("quickjs:{}", path.to_string_lossy()),
-        ]
+        ];
+        if let Some(deno) = deno_path() {
+            args.extend(["--js-runtimes".into(), format!("deno:{}", deno.to_string_lossy())]);
+        }
+        args
     } else {
         // Without the bundled runtime yt-dlp falls back to its own defaults
         // (a system deno/node, if the user happens to have one). Extraction
@@ -134,6 +144,22 @@ fn player_client_args() -> Vec<String> {
         "--extractor-args".into(),
         "youtube:player_client=android,default".into(),
     ]
+}
+
+/// The YouTube client asked first. Its links need no JavaScript puzzle, which
+/// is what QuickJS spends most of a [`player_client_args`] look on: 18.8 s
+/// became about 2 s on a quiet PC (measured 2026-12-24). Same heights and
+/// codecs; what it lacks is surround sound and the ready-made 360p file (18).
+/// Goes after `platform_args`, because yt-dlp keeps the last of these. When it
+/// is refused the full list above is asked instead. A yt-dlp too old to know
+/// the name uses its own defaults.
+pub fn fast_client_args(platform: crate::platform::Platform) -> Vec<String> {
+    match platform {
+        crate::platform::Platform::YouTube => {
+            vec!["--extractor-args".into(), "youtube:player_client=visionos".into()]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// yt-dlp does NOT read any FFMPEG_LOCATION environment variable — the merge
@@ -865,27 +891,126 @@ fn parse_video_info(value: &serde_json::Value, platform: crate::platform::Platfo
     }
 }
 
+/// Everything yt-dlp knows about one item: YouTube's fast client first, the
+/// full list when that one fails or has no picture.
+async fn extract(
+    target: &str,
+    platform: crate::platform::Platform,
+) -> Result<serde_json::Value, String> {
+    let fast = fast_client_args(platform);
+    if !fast.is_empty() {
+        match ask(fast, target, platform).await {
+            Ok(value) if has_video(&value) => return Ok(value),
+            // No connection: asking again would only double the wait. A robot
+            // check: it would only make YouTube surer.
+            Err(e) if e == crate::platform::BOT_CHECK || e.starts_with("Timed out") || e.starts_with("Couldn't reach the internet") => {
+                return Err(e)
+            }
+            _ => {}
+        }
+    }
+    ask(Vec::new(), target, platform).await
+}
+
+async fn ask(
+    mut args: Vec<String>,
+    target: &str,
+    platform: crate::platform::Platform,
+) -> Result<serde_json::Value, String> {
+    args.extend(first_only(platform));
+    args.extend(["-J".into(), "--no-playlist".into(), target.to_string()]);
+    let stdout = run_ytdlp(args, platform).await?;
+    serde_json::from_str(&stdout).map_err(|e| format!("Could not read video info: {e}"))
+}
+
+/// A post on Instagram or X can hold several videos, which `--no-playlist`
+/// does not stop: one refused video then failed the whole post, and a
+/// download wrote them all into one file. The screen shows the first, so only
+/// that one is asked for.
+fn first_only(platform: crate::platform::Platform) -> Vec<String> {
+    match platform {
+        crate::platform::Platform::YouTube => Vec::new(),
+        _ => vec!["--playlist-items".into(), "1".into()],
+    }
+}
+
+/// The item itself, or the first one when the answer is a list.
+fn first_item(value: &serde_json::Value) -> &serde_json::Value {
+    value
+        .get("entries")
+        .and_then(|e| e.as_array())
+        .and_then(|a| a.first())
+        .unwrap_or(value)
+}
+
+fn has_video(value: &serde_json::Value) -> bool {
+    first_item(value)
+        .get("formats")
+        .and_then(|f| f.as_array())
+        .is_some_and(|f| f.iter().any(is_video_stream))
+}
+
+/// How long a fetched video's links are reused. YouTube signs them for about
+/// six hours; a link that stops working sooner is fetched again.
+const REUSE_FOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// What Fetch learned about the last few YouTube videos, so a download starts
+/// without asking again. In memory only, and only YouTube, which is read
+/// signed out: nothing here carries a login.
+static FETCHED: std::sync::Mutex<Vec<(String, std::time::Instant, serde_json::Value)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn remember(info: &serde_json::Value) {
+    // Links of something still live go stale in seconds.
+    let live = info.get("live_status").and_then(|v| v.as_str()) == Some("is_live");
+    let Some(id) = info.get("id").and_then(|v| v.as_str()).filter(|_| !live) else { return };
+    let mut kept = FETCHED.lock().unwrap();
+    kept.retain(|(k, at, _)| k != id && at.elapsed() < REUSE_FOR);
+    if kept.len() >= 10 {
+        kept.remove(0);
+    }
+    kept.push((id.to_string(), std::time::Instant::now(), info.clone()));
+}
+
+fn recall(url: &str) -> Option<serde_json::Value> {
+    let id = youtube_id(url)?;
+    let kept = FETCHED.lock().unwrap();
+    let (_, _, info) = kept.iter().find(|(k, at, _)| k == id && at.elapsed() < REUSE_FOR)?;
+    Some(info.clone())
+}
+
+/// Drops links YouTube turned down, or every download in the next hour would
+/// start with them again.
+fn forget(url: &str) {
+    if let Some(id) = youtube_id(url) {
+        FETCHED.lock().unwrap().retain(|(k, _, _)| k != id);
+    }
+}
+
+/// The video id in a watch, share, Shorts or live link.
+fn youtube_id(url: &str) -> Option<&str> {
+    let after = ["watch?v=", "&v=", "youtu.be/", "/shorts/", "/live/", "/embed/"]
+        .iter()
+        .find_map(|mark| url.split_once(mark))?
+        .1;
+    let id = after.split(['&', '?', '/', '#']).next()?;
+    (id.len() == 11).then_some(id)
+}
+
 pub async fn get_video_info(
     url: &str,
     platform: crate::platform::Platform,
 ) -> Result<VideoInfo, String> {
-    let stdout = run_ytdlp(
-        vec!["-J".into(), "--no-playlist".into(), url.to_string()],
-        platform,
-    )
-    .await?;
-    let value: serde_json::Value =
-        serde_json::from_str(&stdout).map_err(|e| format!("Could not read video info: {e}"))?;
+    let value = extract(url, platform).await?;
 
     // Some extractors return a playlist-shaped object even with
     // --no-playlist (an Instagram carousel post, a tweet with several
     // videos). Take the first real entry so the UI still has something to
     // show rather than an item with no formats at all.
-    let target = value
-        .get("entries")
-        .and_then(|e| e.as_array())
-        .and_then(|a| a.first())
-        .unwrap_or(&value);
+    let target = first_item(&value);
+    if platform == crate::platform::Platform::YouTube {
+        remember(target);
+    }
 
     Ok(parse_video_info(target, platform))
 }
@@ -987,19 +1112,9 @@ fn entry_of(e: &serde_json::Value) -> PlaylistEntry {
 pub async fn search_video_info(query: &str) -> Result<VideoInfo, String> {
     // Search is YouTube-only: ytsearch: is the one search pseudo-URL that
     // matters here, so a search result is always a YouTube video.
-    let stdout = run_ytdlp(
-        vec!["-J".into(), format!("ytsearch1:{query}")],
-        crate::platform::Platform::YouTube,
-    )
-    .await?;
-    let value: serde_json::Value =
-        serde_json::from_str(&stdout).map_err(|e| format!("Could not read search result: {e}"))?;
-
-    let first = value
-        .get("entries")
-        .and_then(|e| e.as_array())
-        .and_then(|a| a.first())
-        .unwrap_or(&value);
+    let value = extract(&format!("ytsearch1:{query}"), crate::platform::Platform::YouTube).await?;
+    let first = first_item(&value);
+    remember(first);
 
     Ok(parse_video_info(first, crate::platform::Platform::YouTube))
 }
@@ -1187,6 +1302,15 @@ fn is_format_refusal(err: &str) -> bool {
         || e.contains("requested format is not available")
 }
 
+/// True when YouTube refused, whether the video itself or one of its links.
+/// Only the error lines count: YouTube's warnings also sit beside failures it
+/// has no part in, like a full disk.
+fn is_youtube_refusal(err: &str) -> bool {
+    err.lines()
+        .filter(|l| l.starts_with("ERROR"))
+        .any(|l| is_format_refusal(l) || l.contains("[youtube]"))
+}
+
 /// True when a site turned the download away in a way that looking like the
 /// page the video sits on could change: no referrer, or no sign-in.
 fn is_page_refusal(err: &str) -> bool {
@@ -1217,6 +1341,7 @@ struct PageArgs {
 }
 
 const COOKIE_FILE: &str = "yt2mp-cookies-";
+const INFO_FILE: &str = ".info.json";
 
 impl PageArgs {
     fn prepare(access: &PageAccess) -> Self {
@@ -1251,6 +1376,22 @@ impl Drop for PageArgs {
 /// Cookie files a crash left behind, removed at startup.
 pub fn clear_cookie_files() {
     remove_leftovers(&std::env::temp_dir().join("x"), COOKIE_FILE);
+}
+
+/// Video info files a crash left behind. An hour old at least, because a
+/// second copy of the app may be starting a download right now.
+pub fn clear_info_files() {
+    let hour = std::time::Duration::from_secs(60 * 60);
+    for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|m| m.elapsed().is_ok_and(|age| age > hour));
+        if old && name.starts_with("yt2mp-") && name.ends_with(INFO_FILE) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Downloads to the user's chosen path.
@@ -1403,9 +1544,18 @@ where
     // Set when the media has to come from a fallback server (see
     // src/cache_node.rs). Holds the extracted info with its URLs moved, which
     // yt-dlp then downloads from instead of the link.
-    let mut rerouted: Option<Rerouted> = None;
-    if platform == crate::platform::Platform::YouTube && crate::cache_node::is_broken() {
-        rerouted = Rerouted::prepare(url, platform).await.ok();
+    let mut rerouted: Option<InfoFile> = None;
+    // What Fetch already found out, so yt-dlp need not ask again.
+    let mut fetched: Option<InfoFile> = None;
+    // Still on YouTube's fast client; the full list takes over once refused.
+    let mut fast = platform == crate::platform::Platform::YouTube;
+    let mut may_repeat = true;
+    if fast {
+        if crate::cache_node::is_broken() {
+            rerouted = InfoFile::rerouted(url, platform, !fast).await.ok();
+        } else {
+            fetched = recall(url).and_then(|info| InfoFile::write(&info).ok());
+        }
     }
 
     let mut page: Option<PageArgs> = None;
@@ -1415,7 +1565,8 @@ where
         let selector = &selectors[attempt];
         let result = download_once(
             url,
-            rerouted.as_ref().map(|r| r.path.as_path()),
+            rerouted.as_ref().or(fetched.as_ref()).map(|r| r.path.as_path()),
+            fast,
             page.as_ref().map_or(&[], |p| p.args.as_slice()),
             format,
             selector,
@@ -1448,6 +1599,10 @@ where
                 if e == "Download stopped" {
                     return Err(e);
                 }
+                let told = crate::platform::explain_error(&e, platform);
+                if told == crate::platform::BOT_CHECK {
+                    return Err(told);
+                }
                 // The extras must never cost the file itself.
                 let low = e.to_ascii_lowercase();
                 if skip_sponsors && low.contains("sponsorblock") {
@@ -1472,11 +1627,30 @@ where
                 {
                     clear_attempt(dest);
                     on_progress(0.0, "Trying another server", None);
-                    if let Ok(r) = Rerouted::prepare(url, platform).await {
+                    if let Ok(r) = InfoFile::rerouted(url, platform, !fast).await {
                         crate::cache_node::mark_broken();
                         rerouted = Some(r);
                         continue;
                     }
+                }
+                // Remembered links that stopped working are asked for again,
+                // then the fast client gives way to the full list.
+                if fast && is_youtube_refusal(&e) {
+                    forget(url);
+                    clear_attempt(dest);
+                    on_progress(0.0, "Retrying", None);
+                    if rerouted.is_some() {
+                        fast = false;
+                        fetched = None;
+                        rerouted = InfoFile::rerouted(url, platform, true).await.ok();
+                    } else if fetched.take().is_none() {
+                        // About one fast link in five is refused by chance and
+                        // works on the next request; without Deno the full list
+                        // costs ~31 s.
+                        fast = may_repeat && deno_path().is_none() && e.contains("HTTP Error 403");
+                        may_repeat = false;
+                    }
+                    continue;
                 }
                 if let (None, Some(access)) = (&page, access) {
                     if is_page_refusal(&e) {
@@ -1487,7 +1661,7 @@ where
                     }
                 }
                 if !is_format_refusal(&e) {
-                    return Err(crate::platform::explain_error(&e, platform));
+                    return Err(told);
                 }
                 // Nothing usable was produced; clear it before trying the next
                 // stream so a half-written file can never be mistaken for the
@@ -1507,27 +1681,34 @@ where
     Err(crate::platform::explain_error(&last_err, platform))
 }
 
-/// Extracted info for one video with its media URLs moved off a broken
-/// cache server, written where `--load-info-json` can read it. The file is
-/// removed when this is dropped, on success and failure alike.
-struct Rerouted {
+/// Extracted info for one video, written where `--load-info-json` can read
+/// it. The file is removed when this is dropped, on success and failure alike.
+struct InfoFile {
     path: PathBuf,
 }
 
-impl Rerouted {
-    async fn prepare(url: &str, platform: crate::platform::Platform) -> Result<Self, String> {
-        let raw = run_ytdlp(
-            vec!["-J".into(), "--no-playlist".into(), url.to_string()],
-            platform,
-        )
-        .await?;
-        let mut info: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|e| format!("Could not read video info: {e}"))?;
+impl InfoFile {
+    /// With its media URLs moved off a broken cache server. `full` asks
+    /// YouTube's whole client list anew, for when the fast answer was refused.
+    async fn rerouted(
+        url: &str,
+        platform: crate::platform::Platform,
+        full: bool,
+    ) -> Result<Self, String> {
+        let mut info = match recall(url).filter(|_| !full) {
+            Some(info) => info,
+            None if full => ask(Vec::new(), url, platform).await?,
+            None => extract(url, platform).await?,
+        };
         if crate::cache_node::reroute_info(&mut info) == 0 {
             return Err("No fallback server to move to.".into());
         }
+        Self::write(&info)
+    }
+
+    fn write(info: &serde_json::Value) -> Result<Self, String> {
         let path = std::env::temp_dir().join(format!(
-            "yt2mp-{}.info.json",
+            "yt2mp-{}{INFO_FILE}",
             uuid::Uuid::new_v4()
         ));
         std::fs::write(&path, info.to_string())
@@ -1536,7 +1717,7 @@ impl Rerouted {
     }
 }
 
-impl Drop for Rerouted {
+impl Drop for InfoFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
@@ -1561,6 +1742,7 @@ fn video_format_fallbacks(quality: Option<u32>, codec: Codec) -> Vec<String> {
 async fn download_once<F>(
     url: &str,
     info_json: Option<&std::path::Path>,
+    fast: bool,
     page_args: &[String],
     format: &str,
     selector: &str,
@@ -1578,6 +1760,10 @@ where
     let mut cmd = base_command(ytdlp_path());
     cmd.args(js_runtime_args());
     cmd.args(platform_args(platform));
+    if fast {
+        cmd.args(fast_client_args(platform));
+    }
+    cmd.args(first_only(platform));
     cmd.args(page_args);
 
     if format != "mp4" {
@@ -1631,7 +1817,7 @@ where
         &format!("{}.%(ext)s", stem.to_string_lossy()),
     ]);
     match info_json {
-        // Already extracted, with its URLs moved (see `Rerouted`).
+        // Already extracted (see `InfoFile`).
         Some(path) => cmd.arg("--load-info-json").arg(path),
         None => cmd.arg(url),
     };
@@ -1995,6 +2181,79 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn a_fetched_video_is_found_again_by_any_of_its_links() {
+        let info = serde_json::json!({ "id": "aaaaaaaaaa1", "formats": [] });
+        remember(&info);
+        for url in [
+            "https://www.youtube.com/watch?v=aaaaaaaaaa1&t=4s",
+            "https://music.youtube.com/watch?list=x&v=aaaaaaaaaa1",
+            "https://youtu.be/aaaaaaaaaa1?si=x",
+            "https://www.youtube.com/shorts/aaaaaaaaaa1",
+        ] {
+            assert_eq!(recall(url).as_ref(), Some(&info), "{url}");
+        }
+        assert_eq!(recall("https://www.youtube.com/watch?v=aaaaaaaaaa2"), None);
+        assert_eq!(recall("https://www.youtube.com/@channel"), None);
+
+        remember(&serde_json::json!({ "id": "aaaaaaaaaa3", "live_status": "is_live" }));
+        assert_eq!(recall("https://youtu.be/aaaaaaaaaa3"), None);
+    }
+
+    #[test]
+    fn only_an_answer_with_a_picture_counts() {
+        let of = |f: serde_json::Value| has_video(&serde_json::json!({ "formats": f }));
+        assert!(!of(serde_json::json!([])));
+        assert!(!of(serde_json::json!([{ "vcodec": "none", "acodec": "none", "ext": "mhtml" }])));
+        assert!(!of(serde_json::json!([{ "vcodec": "none", "acodec": "opus" }])));
+        assert!(of(serde_json::json!([{ "vcodec": "avc1", "acodec": "none", "height": 720 }])));
+    }
+
+    #[test]
+    fn only_youtubes_own_errors_ask_youtube_again() {
+        let warned = "WARNING: [youtube] x: Some formats are missing a URL, HTTP Error 403\n";
+        assert!(!is_youtube_refusal(&format!("{warned}ERROR: unable to write data: [Errno 28] No space left on device")));
+        assert!(!is_youtube_refusal(&format!("{warned}ERROR: Postprocessing: Conversion failed!")));
+        assert!(is_youtube_refusal("ERROR: unable to download video data: HTTP Error 403: Forbidden"));
+        assert!(is_youtube_refusal("ERROR: [youtube] x: Sign in to confirm your age."));
+    }
+
+    /// Fetch, then download with what it learned, timed.
+    #[tokio::test]
+    #[ignore = "hits the network"]
+    async fn a_fetched_video_downloads_without_asking_again() {
+        assert!(crate::binaries::use_bundled_for_tests());
+        let youtube = crate::platform::Platform::YouTube;
+        let url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+        let started = std::time::Instant::now();
+        let video = get_video_info(url, youtube).await.unwrap();
+        println!("fetch {:?}: {:?}", started.elapsed(), video.available_heights);
+        assert!(!video.available_heights.is_empty());
+        for format in ["mp4", "mp3"] {
+            let dest = std::env::temp_dir().join(format!("yt2mp-live-fetched.{format}"));
+            let (_tx, rx) = tokio::sync::watch::channel(Control::Run);
+            let started = std::time::Instant::now();
+            let mut first = None;
+            let mut stages: Vec<String> = Vec::new();
+            download_to_path(
+                url, format, Some(240), Codec::default(), &dest, youtube, None, false, rx,
+                |_, stage, moved| {
+                    if moved.is_some() {
+                        first.get_or_insert(started.elapsed());
+                    }
+                    if stages.last().map(String::as_str) != Some(stage) {
+                        stages.push(stage.to_string());
+                    }
+                },
+            )
+            .await
+            .unwrap();
+            println!("{format} first bytes {first:?}, done {:?}: {stages:?}", started.elapsed());
+            assert!(!stages.iter().any(|s| s.starts_with("Retrying")), "{stages:?}");
+            let _ = std::fs::remove_file(dest);
+        }
+    }
+
     fn failed_run(stdout: &str, stderr: &str) -> Finished {
         Finished {
             ok: false,
