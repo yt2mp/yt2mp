@@ -18,7 +18,7 @@ beforeEach(() => {
 
 test("unknown sites, short redirects and Spotify are never read early", () => {
   expect(canLookAhead("https://x.com/a/status/1")).toBe(true);
-  for (const u of ["https://a.com/confirm?k=1", "https://t.co/abc", "https://open.spotify.com/track/abc", "lofi"])
+  for (const u of ["https://a.com/confirm?k=1", "https://t.co/abc", "https://open.spotify.com/track/abc", "https://www.deezer.com/track/3135556", "lofi"])
     expect(canLookAhead(u)).toBe(false);
 });
 

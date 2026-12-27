@@ -5,7 +5,7 @@
 # yt2mp
 
 **Cole um link, fique com o arquivo.**
-Um app gratuito para desktop que baixa do YouTube, Spotify, TikTok, Instagram, X e Twitch,
+Um app gratuito para desktop que baixa do YouTube, Spotify, Deezer, TikTok, Instagram, X e Twitch,
 converte para 34 formatos e tem um navegador embutido. Sem conta, sem servidor, sem anúncios.
 
 [![versão](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
@@ -34,9 +34,9 @@ Tudo está na **[versão mais recente](https://github.com/yt2mp/yt2mp/releases/l
 
 ## O que faz
 
-- **Baixa.** Um vídeo, uma playlist, uma música, álbum ou playlist do Spotify (buscada no
+- **Baixa.** Um vídeo, uma playlist, uma música, álbum ou playlist do Spotify ou Deezer (buscada no
   YouTube Music), um TikTok, um reel, uma publicação ou uma gravação de live da Twitch.
-  Escolha MP3 ou uma qualidade de vídeo e pronto. Cada qualidade mostra o tamanho real do
+  Escolha MP3 (128, 192 ou 320 kbps) ou uma qualidade de vídeo e pronto. Cada qualidade mostra o tamanho real do
   arquivo que você vai receber.
 - **H.264 ou AV1.** O H.264 toca em qualquer lugar. O AV1 dá a mesma imagem com até metade
   dos bytes, mas PCs antigos engasgam. Uma chave escolhe e os tamanhos acompanham.
@@ -80,7 +80,7 @@ Não há conta, nem análise de uso, nem rastreamento, e nada é enviado aos man
 só fala com outros serviços quando você pede, e só com o que o pedido precisa:
 
 - O link que você cola vai para o site a que pertence, para buscar o arquivo.
-- A **busca com IA** envia as palavras que você digitou, e a checagem do Spotify o título,
+- A **busca com IA** envia as palavras que você digitou, e a checagem do Spotify e Deezer o título,
   artista e duração da música, para o servidor deste projeto, que repassa ao
   [Groq](https://groq.com) e não guarda cópia. Nada, se você não usar nenhuma das duas. Com
   sua própria chave do Groq (Ajustes, IA) o app fala direto com o Groq.
@@ -89,7 +89,7 @@ só fala com outros serviços quando você pede, e só com o que o pedido precis
   maioria dos posts), os cookies ficam no seu computador e vão só para o site a que pertencem.
 
 Downloads, histórico e ajustes ficam só no seu computador. Os recursos de IA têm uma cota
-diária pequena nas chaves compartilhadas (5 buscas e 5 checagens do Spotify a cada 24
+diária pequena nas chaves compartilhadas (5 buscas e 5 checagens de músicas a cada 24
 horas); sua própria chave gratuita do Groq remove o limite.
 
 ## Política de assinatura de código

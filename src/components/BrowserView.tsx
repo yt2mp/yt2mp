@@ -26,6 +26,7 @@ import {
 import { downloadTarget, type DownloadTarget } from "@/lib/sources";
 import { TABS, type TabId } from "@/components/SourceRail";
 import {
+  DeezerLogo,
   InstagramLogo,
   SpotifyLogo,
   TikTokLogo,
@@ -42,6 +43,7 @@ import { useIconSet } from "@/lib/iconSet";
 const LOGOS: Partial<Record<TabId, () => React.ReactElement>> = {
   youtube: YouTubeLogo,
   spotify: SpotifyLogo,
+  deezer: DeezerLogo,
   tiktok: TikTokLogo,
   instagram: InstagramLogo,
   twitter: XLogo,
@@ -355,6 +357,7 @@ function Suggestions({
 const STARTERS: { url: string; label: string; logo: () => React.ReactElement }[] = [
   { url: "https://www.youtube.com/", label: "YouTube", logo: YouTubeLogo },
   { url: "https://open.spotify.com/", label: "Spotify", logo: SpotifyLogo },
+  { url: "https://www.deezer.com/", label: "Deezer", logo: DeezerLogo },
   { url: "https://www.tiktok.com/", label: "TikTok", logo: TikTokLogo },
   { url: "https://www.instagram.com/", label: "Instagram", logo: InstagramLogo },
   { url: "https://x.com/", label: "X", logo: XLogo },

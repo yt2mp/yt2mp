@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { DownloadProgress, StartDownloadArgs } from "@/lib/api";
 import { loadPrefs } from "@/lib/prefs";
-import { tabForUrl } from "@/lib/sources";
+import { asksYouTube } from "@/lib/sources";
 
 export type JobState = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -135,7 +135,7 @@ export function runQueued(
         // which keeps them on screen with "Try again".
         if (error === BOT_CHECK) {
           for (const j of jobs) {
-            if (j.state === "waiting" && ["youtube", "spotify"].includes(tabForUrl(j.url) ?? "")) cancels.get(j.id)?.(BOT_CHECK);
+            if (j.state === "waiting" && asksYouTube(j.url)) cancels.get(j.id)?.(BOT_CHECK);
           }
         }
       } finally {

@@ -14,6 +14,7 @@
 .page-twitch { --accent: #7b3fe4; --accent-press: #6832c4; }
 /* Spotify's own button: its green with black text, in both themes. */
 .page-spotify { --accent: #1ed760; --accent-press: #1db954; --on-accent: #000000; }
+.page-deezer { --accent: #8f1fef; --accent-press: #7a14d1; }
 .page-other { --accent: #2563eb; --accent-press: #1d4ed8; }
 /* Fuchsia: no site in the rail uses it, and it stays clear of
    Twitch's violet two rows up. */
@@ -36,6 +37,7 @@
 :root[data-theme="dark"] .page-twitter { --accent: #9fb0c4; --accent-press: #bccadb; }
 :root[data-theme="dark"] .page-twitch { --accent: #a87bff; --accent-press: #bd9bff; }
 :root[data-theme="dark"] .page-spotify { --accent: #1ed760; --accent-press: #3be477; --on-accent: #000000; }
+:root[data-theme="dark"] .page-deezer { --accent: #b45cff; --accent-press: #c885ff; }
 :root[data-theme="dark"] .page-other { --accent: #60a5fa; --accent-press: #93c5fd; }
 :root[data-theme="dark"] .page-ai { --accent: #e879f9; --accent-press: #f0abfc; }
 :root[data-theme="dark"] .page-convert { --accent: #4ade80; --accent-press: #86efac; }

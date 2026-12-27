@@ -3,6 +3,14 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 0.9.6 (2026-12-27)
+
+- Deezer has its own tab. Songs, albums and playlists are matched on YouTube Music, the way
+  Spotify links are. Private playlists can't be read.
+- MP3 downloads come in 128, 192 or 320 kbps. The choice is kept, and the size beside MP3 is
+  now the size of the file you get.
+- Clicking the cover of a Spotify song opens it on Spotify.
+
 ## 0.9.5 (2026-12-24)
 
 - Enter works again on "Download the copied link?". It did nothing when you came back to yt2mp

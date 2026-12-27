@@ -5,7 +5,7 @@
 # yt2mp
 
 **Pega un enlace, quédate con el archivo.**
-Una aplicación de escritorio gratuita que descarga de YouTube, Spotify, TikTok, Instagram, X y Twitch,
+Una aplicación de escritorio gratuita que descarga de YouTube, Spotify, Deezer, TikTok, Instagram, X y Twitch,
 convierte a 34 formatos y trae un navegador integrado. Sin cuenta, sin servidor, sin anuncios.
 
 [![versión](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
@@ -34,9 +34,9 @@ Todo está en la **[última versión](https://github.com/yt2mp/yt2mp/releases/la
 
 ## Qué hace
 
-- **Descarga.** Un vídeo, una lista de reproducción, una canción, álbum o lista de Spotify
+- **Descarga.** Un vídeo, una lista de reproducción, una canción, álbum o lista de Spotify o Deezer
   (se busca en YouTube Music), un TikTok, un reel, una publicación o una emisión grabada de
-  Twitch. Elige MP3 o una calidad de vídeo y listo. Cada calidad muestra el tamaño real
+  Twitch. Elige MP3 (128, 192 o 320 kbps) o una calidad de vídeo y listo. Cada calidad muestra el tamaño real
   del archivo que vas a obtener.
 - **H.264 o AV1.** H.264 se reproduce en todas partes. AV1 da la misma imagen con hasta la
   mitad de bytes, pero los PC antiguos se atascan. Un interruptor elige y los tamaños se
@@ -81,7 +81,7 @@ No hay cuenta, ni analítica, ni seguimiento, y no se envía nada a los responsa
 solo habla con otros servicios cuando tú lo pides, y solo con lo que la petición necesita:
 
 - El enlace que pegas va al sitio al que pertenece, para obtener el archivo.
-- La **búsqueda con IA** envía las palabras que escribiste, y la comprobación de Spotify el
+- La **búsqueda con IA** envía las palabras que escribiste, y la comprobación de Spotify y Deezer el
   título, artista y duración de la canción, al servidor de este proyecto, que los pasa a
   [Groq](https://groq.com) y no guarda copia. Nada si no usas ninguna de las dos. Con tu
   propia clave de Groq (Ajustes, IA) la app habla con Groq directamente.
@@ -91,7 +91,7 @@ solo habla con otros servicios cuando tú lo pides, y solo con lo que la petici�
 
 Las descargas, el historial y los ajustes se guardan solo en tu equipo. Las funciones de IA
 tienen un pequeño cupo diario con las claves compartidas (5 búsquedas y 5 comprobaciones
-de Spotify cada 24 horas); tu propia clave gratuita de Groq quita el límite.
+de canciones cada 24 horas); tu propia clave gratuita de Groq quita el límite.
 
 ## Política de firma de código
 

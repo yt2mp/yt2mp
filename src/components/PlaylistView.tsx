@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   fetchInfo,
   formatDuration,
+  mp3Bytes,
   downloadFolder,
   startDownload,
   stopDownload,
@@ -13,7 +14,8 @@ import {
 } from "@/lib/api";
 import { savePrefs, usePrefs } from "@/lib/prefs";
 import { BOT_CHECK, useJobs, WAITING, type Job } from "@/lib/queue";
-import { tabForUrl } from "@/lib/sources";
+import { isMatched, tabForUrl } from "@/lib/sources";
+import Mp3Quality from "@/components/Mp3Quality";
 import Thumb from "@/components/Thumb";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
 
@@ -54,7 +56,7 @@ const isLive = (d?: TrackDownload | null) => !!d && !d.done && !d.error;
 const isStopped = (d?: TrackDownload | null) =>
   d?.error === "Download stopped" || d?.error === "Save cancelled";
 const isFailed = (d?: TrackDownload | null) => !!d?.error && !isStopped(d);
-const isSpotify = (e: PlaylistEntry) => tabForUrl(e.url) === "spotify";
+const matched = (e: PlaylistEntry) => isMatched(tabForUrl(e.url));
 
 // Each track only fetches its own real info (formats, sizes) the moment the
 // user expands it — the playlist itself loads instantly via --flat-playlist,
@@ -66,10 +68,10 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
   // The unticked ones, so rows that arrive later start out ticked.
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const jobs = useJobs();
-  const { bulkAsFolder } = usePrefs();
-  // A Spotify album or playlist downloads from YouTube Music, where a song's
+  const { bulkAsFolder, mp3Kbps } = usePrefs();
+  // A Spotify or Deezer album or playlist downloads from YouTube Music, where a song's
   // "video" is its cover on a loop. Only audio is offered.
-  const formats = playlist.entries.some(isSpotify)
+  const formats = playlist.entries.some(matched)
     ? (["mp3"] as const)
     : (["mp3", "mp4"] as const);
 
@@ -91,7 +93,7 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
 
     try {
       const info = tracks[entry.id]?.info;
-      const title = isSpotify(entry) && entry.uploader ? `${entry.uploader} - ${entry.title}` : entry.title;
+      const title = matched(entry) && entry.uploader ? `${entry.uploader} - ${entry.title}` : entry.title;
       const filePath = await startDownload({
         id,
         url: info?.webpageUrl || entry.url,
@@ -280,6 +282,7 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
               </span>
             </button>
           ))}
+          <Mp3Quality />
           <label className="pick-all">
             <input
               type="checkbox"
@@ -350,10 +353,12 @@ export default function PlaylistView({ playlist }: { playlist: PlaylistInfo }) {
                         <DownloadRow
                           key={f}
                           label={f === "mp3" ? "MP3" : "MP4"}
-                          tags={f === "mp3" ? ["192 kbps"] : ["Best"]}
+                          tags={f === "mp3" ? [`${mp3Kbps} kbps`] : ["Best"]}
                           size={
                             f === "mp3"
-                              ? (track.info?.audioEstimatedBytes ?? null)
+                              ? (rowState(track.download, f).at !== "running" &&
+                                  mp3Bytes(track.info!.duration, mp3Kbps)) ||
+                                (track.info?.audioEstimatedBytes ?? null)
                               : (track.info?.qualities[0]?.estimatedBytes ?? null)
                           }
                           state={rowState(track.download, f)}

@@ -20,6 +20,8 @@ pub enum Platform {
     Twitch,
     /// Downloaded from YouTube Music, matched by src/spotify.rs.
     Spotify,
+    /// The same, with the names read by src/deezer.rs.
+    Deezer,
     /// A URL that looks like a link but belongs to none of the sites the UI
     /// has specific handling for. yt-dlp may still support it — there are
     /// ~1750 extractors — so these are passed through rather than rejected.
@@ -36,6 +38,7 @@ impl Platform {
             Platform::Twitter => "X",
             Platform::Twitch => "Twitch",
             Platform::Spotify => "Spotify",
+            Platform::Deezer => "Deezer",
             Platform::Other => "Link",
         }
     }
@@ -50,6 +53,11 @@ impl Platform {
     /// recomputed there, so this stays the single place the rule lives.
     pub fn supports_embed(&self) -> bool {
         matches!(self, Platform::YouTube)
+    }
+
+    /// Locked music services: names from the site, sound from YouTube Music.
+    pub fn is_matched(&self) -> bool {
+        matches!(self, Platform::Spotify | Platform::Deezer)
     }
 
     /// Sites that commonly gate content behind a login. Used to turn yt-dlp's
@@ -125,6 +133,8 @@ pub fn detect(url: &str) -> Option<Platform> {
         .any(|d| host_matches(&host, d))
     {
         Platform::Spotify
+    } else if ["deezer.com", "deezer.page.link"].iter().any(|d| host_matches(&host, d)) {
+        Platform::Deezer
     } else {
         Platform::Other
     };
@@ -375,6 +385,14 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deezer_links_are_deezer() {
+        for url in ["https://www.deezer.com/tr/track/1", "https://link.deezer.com/s/abc", "https://deezer.page.link/abc"] {
+            assert_eq!(detect(url), Some(Platform::Deezer), "{url}");
+        }
+        assert_eq!(detect("https://notdeezer.com/track/1"), Some(Platform::Other));
+    }
 
     /// The screens stop a whole list on these exact words, so they are spelled
     /// in both places. Telling twice must not change them: yt-dlp's errors are

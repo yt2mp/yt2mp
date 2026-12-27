@@ -8,6 +8,9 @@ import type { DownloadCodec } from "@/lib/api";
 
 export type IconStyle = "brand" | "fluent" | "kde" | "gnome";
 
+/** The kbps an MP3 is made at. */
+export type Mp3Kbps = 128 | 192 | 320;
+
 export type SearchEngine = "google" | "duckduckgo" | "bing";
 
 export interface Prefs {
@@ -27,6 +30,8 @@ export interface Prefs {
   startHistory: boolean;
   /** The picture format MP4 downloads take when YouTube offers both. */
   videoCodec: DownloadCodec;
+  /** How big MP3 downloads come out. */
+  mp3Kbps: Mp3Kbps;
   /** The order of the source rail, as the user dragged it. Tabs missing here
    *  (a newer version added one) follow in their usual order. */
   railOrder: TabId[];
@@ -57,6 +62,7 @@ const DEFAULTS: Prefs = {
   searchEngine: "google",
   startHistory: true,
   videoCodec: "h264",
+  mp3Kbps: 192,
   railOrder: [],
   iconStyle: "brand",
   customIcons: {},

@@ -41,7 +41,7 @@ import ErrorNote from "@/components/ErrorNote";
 import BrowserStrip from "@/components/BrowserStrip";
 import BrowserView from "@/components/BrowserView";
 import { toolsStatus, type ToolsStatus } from "@/lib/api";
-import { tabForUrl, type DownloadTarget } from "@/lib/sources";
+import { asksYouTube, isMatched, tabForUrl, type DownloadTarget } from "@/lib/sources";
 import {
   activate as activateTab,
   BROWSER,
@@ -117,6 +117,7 @@ const AI_LOADING_PHRASES = [
 const TAB_LEADS: Record<TabId, string> = {
   youtube: "Paste a video or playlist link, or several links at once, to pull the audio or the video.",
   spotify: "Paste a song, album or playlist link. It downloads from YouTube Music.",
+  deezer: "Paste a song, album or playlist link. It downloads from YouTube Music.",
   tiktok: "Paste a TikTok link to save the clip.",
   instagram: "Paste a reel or post link to save it.",
   twitter: "Paste a post link to save the video in it.",
@@ -135,6 +136,7 @@ const TAB_LEADS: Record<TabId, string> = {
 const TAB_PLACEHOLDERS: Record<TabId, string> = {
   youtube: "youtube.com/watch?v=…  ·  or a playlist link",
   spotify: "open.spotify.com/track/…  ·  or an album or playlist",
+  deezer: "deezer.com/track/…  ·  or an album or playlist",
   tiktok: "tiktok.com/@user/video/…",
   instagram: "instagram.com/reel/…",
   twitter: "x.com/user/status/…",
@@ -284,7 +286,7 @@ export default function App() {
           title:
             kind === "search"
               ? "Daily AI search limit reached"
-              : "Spotify matches are not being checked by AI",
+              : "Song matches are not being checked by AI",
           body:
             kind === "search"
               ? "Searching with your exact words instead. Add your own key in Settings, AI, for no limit."
@@ -382,8 +384,8 @@ export default function App() {
   /// Shows the list at once, each row under its address, and fills in titles
   /// as the links answer. Rows are read without their formats; a row works
   /// those out when it is downloaded. A link that is itself a playlist or
-  /// album opens out into its tracks. Spotify goes the long way: yt-dlp cannot
-  /// read it. YouTube, which Spotify songs come from too, is asked two at a
+  /// album opens out into its tracks. Spotify and Deezer go the long way: yt-dlp cannot
+  /// read them. YouTube, which their songs come from too, is asked two at a
   /// time with a breath between, and no more at all once it doubts us.
   function loadLinks(links: string[], targetMode: Mode) {
     const id = `links-${Date.now()}`;
@@ -397,12 +399,11 @@ export default function App() {
       setPlaylist((p) =>
         p?.id === id ? { ...p, entries: p.entries.flatMap((e) => (e.url === url ? entries(e) : [e])) } : p
       );
-    const careful = (url: string) => ["youtube", "spotify"].includes(tabForUrl(url) ?? "");
     const reader = async (waiting: string[], pause: number) => {
       while (waiting.length > 0 && run === fetchRun.current) {
         const url = waiting.shift()!;
         try {
-          if (tabForUrl(url) === "spotify") {
+          if (isMatched(tabForUrl(url))) {
             const data = await fetchInfo(url, targetMode);
             fill(url, (e) =>
               data.kind === "video"
@@ -424,8 +425,8 @@ export default function App() {
         await new Promise((r) => setTimeout(r, pause));
       }
     };
-    const slow = links.filter(careful);
-    const rest = links.filter((l) => !careful(l));
+    const slow = links.filter(asksYouTube);
+    const rest = links.filter((l) => !asksYouTube(l));
     for (let i = 0; i < 2; i++) void reader(slow, 500);
     for (let i = 0; i < 4; i++) void reader(rest, 0);
   }
@@ -550,8 +551,8 @@ export default function App() {
         uploader: info.uploader,
         record: {
           videoId: info.id,
-          // A Spotify song replays from its Spotify link, so it lands back
-          // on the Spotify tab and is matched afresh.
+          // A Spotify or Deezer song replays from its own link, so it lands back
+          // on that tab and is matched afresh.
           url: info.sourceUrl ?? videoUrl,
           thumbnail: info.thumbnail,
           platform: info.platform,

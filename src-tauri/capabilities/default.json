@@ -47,6 +47,12 @@
           "url": "https://*.twitch.tv/*"
         },
         {
+          "url": "https://open.spotify.com/*"
+        },
+        {
+          "url": "https://www.deezer.com/*"
+        },
+        {
           "url": "https://github.com/*"
         },
         {

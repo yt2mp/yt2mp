@@ -636,7 +636,7 @@ export default function SettingsPanel({
                     <span className="prefs-field-name">Icons</span>
                     <span className="prefs-field-hint">
                       The pictures in the left column, the settings and the title bar, in the
-                      look of your desktop. The logos of YouTube, Spotify and the other sites
+                      look of your desktop. The logos of YouTube, Spotify, Deezer and the other sites
                       always stay as they are.
                     </span>
                   </div>
@@ -992,7 +992,7 @@ export default function SettingsPanel({
             {page === "ai" ? (
               <>
                 <p className="prefs-intro">
-                  AI search and the check of Spotify matches share a small daily allowance. A
+                  AI search and the check of Spotify and Deezer matches share a small daily allowance. A
                   Groq key of your own removes the limit.
                 </p>
 
@@ -1014,7 +1014,7 @@ export default function SettingsPanel({
 
                 <div className="prefs-field">
                   <div className="prefs-field-text">
-                    <span className="prefs-field-name">Spotify check</span>
+                    <span className="prefs-field-name">Song match check</span>
                     <span className="prefs-field-hint">
                       {usage?.ownKey
                         ? "No limit, on your key."

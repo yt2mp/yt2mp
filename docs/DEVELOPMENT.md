@@ -239,6 +239,7 @@ with one click.
 - `src-tauri/src/binaries.rs` — resolving the three bundled binaries in dev
   vs. packaged layouts.
 - `src-tauri/src/groq.rs` — AI search and the Spotify check: asks the site's AI server (own key: Groq directly), with a timeout and a cool-off when the server is down.
+- `src-tauri/src/deezer.rs` — song names from Deezer's public API; `spotify.rs` matches them on YouTube Music.
 
 ### Sizes, and H.264 or AV1
 

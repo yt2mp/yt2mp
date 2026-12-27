@@ -16,6 +16,7 @@ mod scan;
 mod settings;
 mod sponsor;
 mod spotify;
+mod deezer;
 mod tabs;
 mod tools;
 mod ytdlp;
@@ -75,8 +76,8 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
         return Err("That doesn't look like a link. Paste a URL, or switch to AI search.".into());
     };
 
-    if detected == platform::Platform::Spotify {
-        return spotify_info(&clean).await;
+    if detected.is_matched() {
+        return music_info(&clean, detected).await;
     }
 
     if platform::is_collection(&clean, detected) {
@@ -92,9 +93,6 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
     Ok(InfoResult::Video { video })
 }
 
-/// A Spotify song becomes its YouTube Music match, dressed in Spotify's own
-/// name, artists and cover. An album or playlist becomes a list of Spotify
-/// song links, each matched when it is opened or downloaded.
 /// One link of several pasted at once: see `ytdlp::brief`. YouTube is read
 /// without its format work, which is the slow part and not needed for a row.
 #[tauri::command]
@@ -111,28 +109,51 @@ async fn link_brief(url: String) -> Result<Vec<ytdlp::PlaylistEntry>, String> {
         .map_err(|e| platform::explain_error(&e, detected))
 }
 
-async fn spotify_info(url: &str) -> Result<InfoResult, String> {
-    let link = spotify::resolve(url).await?;
-    if link.kind != spotify::Kind::Track {
-        let list = spotify::collection(&link).await?;
-        let entries = list
-            .tracks
-            .iter()
-            .map(|t| ytdlp::PlaylistEntry {
-                id: t.id.clone(),
-                title: t.title.clone(),
-                url: t.url(),
-                duration: t.duration,
-                uploader: t.artist_line(),
-                thumbnail: t.cover.clone().unwrap_or_default(),
-            })
-            .collect();
-        return Ok(InfoResult::Playlist {
-            playlist: ytdlp::PlaylistInfo { id: list.id, title: list.title, entries },
+/// What a Spotify or Deezer link names.
+enum Music {
+    Song(spotify::Track),
+    List(spotify::Collection),
+}
+
+async fn read_music(url: &str, site: platform::Platform) -> Result<Music, String> {
+    if site == platform::Platform::Deezer {
+        let link = deezer::resolve(url).await?;
+        return Ok(match link.kind {
+            spotify::Kind::Track => Music::Song(deezer::track(&link.id).await?),
+            _ => Music::List(deezer::collection(&link).await?),
         });
     }
+    let link = spotify::resolve(url).await?;
+    Ok(match link.kind {
+        spotify::Kind::Track => Music::Song(spotify::track(&link.id).await?),
+        _ => Music::List(spotify::collection(&link).await?),
+    })
+}
 
-    let song = spotify::track(&link.id).await?;
+/// A Spotify or Deezer song becomes its YouTube Music match, dressed in the
+/// site's own name, artists and cover. An album or playlist becomes a list of
+/// that site's song links, each matched when it is opened or downloaded.
+async fn music_info(url: &str, site: platform::Platform) -> Result<InfoResult, String> {
+    let song = match read_music(url, site).await? {
+        Music::Song(song) => song,
+        Music::List(list) => {
+            let entries = list
+                .tracks
+                .iter()
+                .map(|t| ytdlp::PlaylistEntry {
+                    id: t.id.clone(),
+                    title: t.title.clone(),
+                    url: t.url.clone(),
+                    duration: t.duration,
+                    uploader: t.artist_line(),
+                    thumbnail: t.cover.clone().unwrap_or_default(),
+                })
+                .collect();
+            return Ok(InfoResult::Playlist {
+                playlist: ytdlp::PlaylistInfo { id: list.id, title: list.title, entries },
+            });
+        }
+    };
     let found = spotify::find(&song).await?;
     let mut video = ytdlp::get_video_info(&found.candidate.watch_url(), platform::Platform::YouTube)
         .await
@@ -146,10 +167,10 @@ async fn spotify_info(url: &str) -> Result<InfoResult, String> {
     }
     video.available_heights.clear();
     video.qualities.clear();
-    video.platform = platform::Platform::Spotify;
+    video.platform = site;
     video.can_embed = false;
     video.webpage_url = found.candidate.watch_url();
-    video.source_url = Some(song.url());
+    video.source_url = Some(song.url);
     Ok(InfoResult::Video { video })
 }
 
@@ -922,11 +943,14 @@ async fn start_download(
         return Err("That doesn't look like a link.".into());
     };
     // Normally the frontend already passes the matched YouTube address; a
-    // Spotify link that arrives here anyway is matched now rather than handed
-    // to yt-dlp, which has no Spotify support at all.
-    let url = if detected == platform::Platform::Spotify {
+    // Spotify or Deezer link that arrives here anyway is matched now rather
+    // than handed to yt-dlp, which can read neither.
+    let url = if detected.is_matched() {
+        let Music::Song(song) = read_music(&url, detected).await? else {
+            return Err("Open the list and download its songs one by one.".into());
+        };
         detected = platform::Platform::YouTube;
-        spotify::youtube_url(&url).await?
+        spotify::find(&song).await?.candidate.watch_url()
     } else {
         url
     };

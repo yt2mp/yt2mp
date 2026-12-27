@@ -65,7 +65,7 @@ export default function HistoryList({
                 <span className="history-sub">
                   <span className="history-badge">
                     {item.format.toUpperCase()}
-                    {item.quality ? ` ${item.quality}p` : ""}
+                    {item.quality ? ` ${item.quality}${item.format === "mp3" ? " kbps" : "p"}` : ""}
                   </span>
                   {/* Items saved before multi-platform support have no
                       platform recorded — show nothing rather than guessing. */}

@@ -209,8 +209,7 @@ pub struct VideoInfo {
     pub available_heights: Vec<u32>,
     /// Per-height size estimates, highest quality first.
     pub qualities: Vec<QualityOption>,
-    /// Estimated bytes for the MP3 path (best audio stream, re-encoded at
-    /// 192 kbps — close enough to the source size for a threshold check).
+    /// The best audio stream: what an MP3 fetches before it is converted.
     #[serde(rename = "audioEstimatedBytes")]
     pub audio_estimated_bytes: Option<u64>,
     /// Sound the site already has in a format of its own, offered under
@@ -1526,6 +1525,8 @@ async fn download_ladder<F>(
 where
     F: FnMut(f64, &str, Option<Transfer>) + Send,
 {
+    // For an MP3 the quality is its kbps rather than a height.
+    let kbps = quality.filter(|q| [128, 320].contains(q)).unwrap_or(192);
     let selectors: Vec<String> = match format {
         "mp3" => AUDIO_FALLBACKS.iter().map(|s| s.to_string()).collect(),
         // The site's own stream or nothing: turning another one into M4A or
@@ -1569,6 +1570,7 @@ where
             fast,
             page.as_ref().map_or(&[], |p| p.args.as_slice()),
             format,
+            kbps,
             selector,
             tags,
             skip_sponsors.then_some(segments.as_path()),
@@ -1745,6 +1747,7 @@ async fn download_once<F>(
     fast: bool,
     page_args: &[String],
     format: &str,
+    kbps: u32,
     selector: &str,
     tags: bool,
     // Where to write the video's sponsor segments; `None` not to ask.
@@ -1780,7 +1783,7 @@ where
             "--audio-format",
             format,
             "--audio-quality",
-            "192K",
+            &format!("{kbps}K"),
         ]);
         if tags {
             // JPG because players and car screens skip a WebP cover.

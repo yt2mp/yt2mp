@@ -33,6 +33,7 @@ export type Platform =
   | "twitter"
   | "twitch"
   | "spotify"
+  | "deezer"
   | "other";
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
@@ -42,6 +43,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   twitter: "X",
   twitch: "Twitch",
   spotify: "Spotify",
+  deezer: "Deezer",
   other: "Link",
 };
 
@@ -131,10 +133,16 @@ export function linkBrief(url: string): Promise<PlaylistEntry[]> {
   return invoke<PlaylistEntry[]>("link_brief", { url });
 }
 
+/** What an MP3 of this length weighs at this kbps. */
+export function mp3Bytes(seconds: number, kbps: number): number | null {
+  return seconds > 0 ? seconds * kbps * 125 : null;
+}
+
 export interface StartDownloadArgs {
   id: string;
   url: string;
   format: DownloadFormat;
+  /** The height of an MP4; the kbps of an MP3, the saved choice if left out. */
   quality?: number;
   /** MP4 only; left out, it is H.264. */
   codec?: DownloadCodec;
@@ -170,6 +178,8 @@ export interface StartDownloadArgs {
  * failures.
  */
 export async function startDownload(asked: StartDownloadArgs): Promise<string> {
+  // Fixed when it joins the line, not when its turn comes.
+  if (asked.format === "mp3") asked = { ...asked, quality: asked.quality ?? loadPrefs().mp3Kbps };
   let args = asked;
   const byChannel = loadPrefs().folderByChannel;
   const filePath = await runQueued(asked, async () => {

@@ -323,7 +323,7 @@ pub async fn refine_search_query(input: &str) -> String {
     }
 }
 
-/// The verdict on a set of YouTube Music candidates for one Spotify track.
+/// The verdict on a set of YouTube Music candidates for one Spotify or Deezer track.
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
     /// This candidate (0-based) is the same recording.
@@ -350,17 +350,17 @@ pub async fn verify_match(track: &str, candidates: &[String]) -> Result<Verdict,
         "messages": [
             {
                 "role": "system",
-                "content": "You match a Spotify track to YouTube Music search results. \
+                "content": "You match a track to YouTube Music search results. \
                     Pick the result that is the same recording: same song, same main artist, \
                     the original studio version. A cover, live, remix, sped up, slowed, \
-                    karaoke or instrumental version is NOT the same unless the Spotify title \
+                    karaoke or instrumental version is NOT the same unless the track's title \
                     says so too. Featured artists may be listed differently. Lengths within a \
                     few seconds are normal. Reply with JSON only: {\"match\": <number>} or \
                     {\"match\": null} if none is the same recording."
             },
             {
                 "role": "user",
-                "content": format!("Spotify track: {track}\n\nYouTube Music results:\n{list}")
+                "content": format!("Track: {track}\n\nYouTube Music results:\n{list}")
             }
         ],
         "temperature": 0,

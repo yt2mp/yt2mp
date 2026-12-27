@@ -43,7 +43,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn path(self) -> &'static str {
+    pub fn path(self) -> &'static str {
         match self {
             Kind::Track => "track",
             Kind::Album => "album",
@@ -61,6 +61,8 @@ pub struct Link {
 #[derive(Debug, Clone)]
 pub struct Track {
     pub id: String,
+    /// Its page on the site the link came from.
+    pub url: String,
     pub title: String,
     pub artists: Vec<String>,
     /// Seconds.
@@ -81,10 +83,10 @@ impl Track {
             format!("{} - {}", self.artist_line(), self.title)
         }
     }
+}
 
-    pub fn url(&self) -> String {
-        format!("https://open.spotify.com/track/{}", self.id)
-    }
+fn track_url(id: &str) -> String {
+    format!("https://open.spotify.com/track/{id}")
 }
 
 pub struct Collection {
@@ -125,7 +127,7 @@ fn clock(seconds: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-fn client() -> Result<reqwest::Client, String> {
+pub fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(TIMEOUT)
         .user_agent(UA)
@@ -141,7 +143,7 @@ pub fn parse(url: &str) -> Option<Link> {
     let url = url.trim();
     if let Some(rest) = url.strip_prefix("spotify:") {
         let mut parts = rest.split(':');
-        return link_from(parts.next()?, parts.next()?);
+        return spotify_link(parts.next()?, parts.next()?);
     }
 
     let after = url.split_once("://")?.1;
@@ -158,18 +160,22 @@ pub fn parse(url: &str) -> Option<Link> {
     if segs.peek() == Some(&"embed") {
         segs.next();
     }
-    link_from(segs.next()?, segs.next()?)
+    spotify_link(segs.next()?, segs.next()?)
 }
 
-fn link_from(kind: &str, id: &str) -> Option<Link> {
+fn spotify_link(kind: &str, id: &str) -> Option<Link> {
+    let valid = id.len() >= 16 && id.chars().all(|c| c.is_ascii_alphanumeric());
+    valid.then(|| link_from(kind, id)).flatten()
+}
+
+pub fn link_from(kind: &str, id: &str) -> Option<Link> {
     let kind = match kind {
         "track" => Kind::Track,
         "album" => Kind::Album,
         "playlist" => Kind::Playlist,
         _ => return None,
     };
-    let valid = id.len() >= 16 && id.chars().all(|c| c.is_ascii_alphanumeric());
-    valid.then(|| Link { kind, id: id.to_string() })
+    Some(Link { kind, id: id.to_string() })
 }
 
 /// Short share links (spotify.link, spotify.app.link) redirect to the real
@@ -236,7 +242,7 @@ fn largest_image(entity: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn text(v: &Value, key: &str) -> String {
+pub fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
 
@@ -259,6 +265,7 @@ fn track_from_entity(e: &Value, id: &str) -> Result<Track, String> {
         .unwrap_or_default();
     Ok(Track {
         id: id.to_string(),
+        url: track_url(id),
         title,
         artists,
         duration: e.get("duration").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0,
@@ -278,6 +285,7 @@ pub async fn collection(link: &Link) -> Result<Collection, String> {
                 .filter_map(|t| {
                     let id = text(t, "uri").strip_prefix("spotify:track:")?.to_string();
                     Some(Track {
+                        url: track_url(&id),
                         id,
                         title: text(t, "title"),
                         artists: text(t, "subtitle")
@@ -581,16 +589,6 @@ pub async fn find(t: &Track) -> Result<Match, String> {
     }
 }
 
-/// The YouTube address a Spotify track link downloads from.
-pub async fn youtube_url(url: &str) -> Result<String, String> {
-    let link = resolve(url).await?;
-    if link.kind != Kind::Track {
-        return Err("Open the list and download its songs one by one.".into());
-    }
-    let t = track(&link.id).await?;
-    Ok(find(&t).await?.candidate.watch_url())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,6 +596,7 @@ mod tests {
     fn t(title: &str, artists: &[&str], duration: f64) -> Track {
         Track {
             id: "x".into(),
+            url: String::new(),
             title: title.into(),
             artists: artists.iter().map(|a| a.to_string()).collect(),
             duration,

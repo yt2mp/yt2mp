@@ -5,7 +5,7 @@
 # yt2mp
 
 **Linki yapıştır, dosyayı al.**
-YouTube, Spotify, TikTok, Instagram, X ve Twitch'ten indiren, 34 formata çeviren ve
+YouTube, Spotify, Deezer, TikTok, Instagram, X ve Twitch'ten indiren, 34 formata çeviren ve
 içinde tarayıcısı olan ücretsiz masaüstü uygulaması. Hesap yok, sunucu yok, reklam yok.
 
 [![sürüm](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
@@ -34,8 +34,8 @@ Hepsi **[son sürümde](https://github.com/yt2mp/yt2mp/releases/latest)**.
 
 ## Ne yapar
 
-- **İndirir.** Video, oynatma listesi, Spotify şarkısı/albümü/listesi (YouTube Music'ten
-  eşleştirilir), TikTok, reel, gönderi veya Twitch yayın kaydı. MP3 ya da video kalitesini
+- **İndirir.** Video, oynatma listesi, Spotify ya da Deezer şarkısı/albümü/listesi (YouTube Music'ten
+  eşleştirilir), TikTok, reel, gönderi veya Twitch yayın kaydı. MP3 (128, 192, 320 kbps) ya da video kalitesini
   seç, başlat. Her kalitenin yanında gerçekten alacağın dosyanın boyutu yazar.
 - **H.264 ya da AV1.** H.264 her yerde oynar. AV1 aynı görüntüyü en fazla yarı boyutta
   verir ama eski bilgisayarlar takılır. Tek bir anahtar seçer, boyutlar ona göre değişir.
@@ -79,7 +79,7 @@ Hesap, analitik ve takip yok; geliştiricilere hiçbir şey gönderilmez. Uygula
 servislerle yalnızca sen istediğinde ve yalnızca isteğin gerektirdiği kadar konuşur:
 
 - Yapıştırdığın link, dosyayı almak için ait olduğu siteye gider.
-- **AI arama** yazdığın kelimeleri, Spotify eşleştirme kontrolü de şarkı adı, sanatçı ve
+- **AI arama** yazdığın kelimeleri, Spotify ve Deezer eşleştirme kontrolü de şarkı adı, sanatçı ve
   süreyi bu projenin sunucusuna gönderir; sunucu bunları [Groq](https://groq.com)'a iletir
   ve kopya tutmaz. İkisini de kullanmazsan hiçbir şey gitmez. Kendi Groq anahtarınla
   (Ayarlar, AI) uygulama doğrudan Groq ile konuşur.
@@ -88,7 +88,7 @@ servislerle yalnızca sen istediğinde ve yalnızca isteğin gerektirdiği kadar
   için ister), çerezler bilgisayarında kalır ve yalnızca ait oldukları siteye gider.
 
 İndirmeler, geçmiş ve ayarlar yalnızca bilgisayarında saklanır. Ortak anahtarlardaki AI
-özelliklerinin küçük bir günlük hakkı vardır (24 saatte 5 arama ve 5 Spotify kontrolü);
+özelliklerinin küçük bir günlük hakkı vardır (24 saatte 5 arama ve 5 şarkı kontrolü);
 kendi ücretsiz Groq anahtarın sınırı kaldırır.
 
 ## Kod imzalama politikası

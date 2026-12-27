@@ -34,7 +34,20 @@ export function tabForUrl(raw: string): TabId | null {
   if (on("twitch.tv")) return "twitch";
   if (["open.spotify.com", "play.spotify.com", "spotify.link", "spotify.app.link"].some(on))
     return "spotify";
+  if (["deezer.com", "deezer.page.link"].some(on)) return "deezer";
   return "other";
+}
+
+/// Locked music services: names from the site, sound from YouTube Music. The
+/// same two as is_matched in platform.rs.
+export function isMatched(tab: string | null): boolean {
+  return tab === "spotify" || tab === "deezer";
+}
+
+/// Links whose reading asks YouTube, which turns away anyone in a hurry.
+export function asksYouTube(url: string): boolean {
+  const tab = tabForUrl(url);
+  return tab === "youtube" || isMatched(tab);
 }
 
 export interface DownloadTarget {
@@ -60,6 +73,7 @@ export interface DownloadTarget {
 const CONTENT: Partial<Record<TabId, RegExp>> = {
   youtube: /^\/(watch|shorts\/[\w-]+|live\/[\w-]+|playlist|embed\/[\w-]+)/,
   spotify: /^\/(intl-[a-z-]+\/)?(track|album|playlist)\/[A-Za-z0-9]+/,
+  deezer: /^\/([a-z]{2}(-[a-z]+)?\/)?(track|album|playlist)\/\d+/,
   instagram: /^\/(([^/]+\/)?(p|reel|reels|tv)\/[\w-]+)/,
   twitter: /^\/[^/]+\/status\/\d+/,
 };

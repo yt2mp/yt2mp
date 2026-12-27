@@ -32,6 +32,22 @@
   text-transform: none;
 }
 
+/* What the numbers of the MP3 switch count. */
+.seg-unit {
+  align-self: center;
+  padding: 0 8px 0 4px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-3);
+}
+
+.bulk-actions .seg {
+  align-self: center;
+  margin: 0 8px;
+}
+
 .codec-hint {
   margin: 0 0 6px;
   font-size: 0.74rem;

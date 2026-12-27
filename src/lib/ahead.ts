@@ -1,6 +1,6 @@
 import type { InfoResult } from "./api";
 import { linksIn } from "./links";
-import { downloadTarget } from "./sources";
+import { downloadTarget, isMatched } from "./sources";
 
 /// Handed in from api.ts so this file loads without the app.
 type Read = (url: string, mode: "link") => Promise<InfoResult>;
@@ -11,11 +11,11 @@ const FRESH = 10 * 60 * 1000;
 let ahead: { url: string; at: number; answer: Promise<InfoResult> } | null = null;
 
 /// Safe to read before being asked to: one video or post on a site the app
-/// knows. An unknown address could be a one-time link, and Spotify matching
+/// knows. An unknown address could be a one-time link, and Spotify or Deezer matching
 /// spends the day's AI checks.
 export function canLookAhead(url: string): boolean {
   const target = downloadTarget(url);
-  return !!target?.sure && target.tab !== "spotify" && linksIn(url).length === 1;
+  return !!target?.sure && !isMatched(target.tab) && linksIn(url).length === 1;
 }
 
 /// Starts reading a link the user is likely about to fetch.

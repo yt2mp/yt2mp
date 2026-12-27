@@ -2,14 +2,17 @@ import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   formatDuration,
+  mp3Bytes,
   PLATFORM_LABELS,
   type DownloadCodec,
   type DownloadFormat,
   type VideoInfo,
 } from "@/lib/api";
-import { loadPrefs, savePrefs } from "@/lib/prefs";
+import { loadPrefs, savePrefs, usePrefs } from "@/lib/prefs";
 import type { ActiveDownload } from "@/App";
 import DownloadRow, { type RowState } from "@/components/DownloadRow";
+import Mp3Quality from "@/components/Mp3Quality";
+import { isMatched } from "@/lib/sources";
 import AdvancedPanel from "@/components/AdvancedPanel";
 
 interface ResultCardProps {
@@ -59,14 +62,17 @@ export default function ResultCard({ info, downloads, onDownload, onStop }: Resu
   const canEmbed = info.canEmbed;
   const platformLabel = PLATFORM_LABELS[info.platform];
 
-  const mp3Key = "mp3-auto";
+  // Keyed by quality, so one saved at 192 can still be taken at 320.
+  const { mp3Kbps } = usePrefs();
+  const mp3Key = `mp3-${mp3Kbps}`;
+  const mp3State = rowStateOf(downloads[mp3Key]);
   const videoRows =
     topQualities.length > 0
       ? topQualities
       : [{ height: 0, estimatedBytes: null, h264Bytes: null, av1Bytes: null }];
   // A YouTube Music song has no video worth saving: its picture is the cover
-  // on a loop. Spotify results are audio only.
-  const audioOnly = info.platform === "spotify";
+  // on a loop. Spotify and Deezer results are audio only.
+  const audioOnly = isMatched(info.platform);
   // Opening the post goes to where the user found it, not to the YouTube
   // copy it downloads from.
   const pageUrl = info.sourceUrl ?? info.webpageUrl;
@@ -117,14 +123,22 @@ export default function ResultCard({ info, downloads, onDownload, onStop }: Resu
         </p>
 
         <div className="format-section">
-          <div className="format-group-label">Audio</div>
+          <div className="format-group-label format-group-split">
+            <span>Audio</span>
+            <Mp3Quality disabled={mp3State.at === "running"} />
+          </div>
           <div className="dllist">
             <DownloadRow
               label="MP3"
-              tags={["192 kbps"]}
-              size={info.audioEstimatedBytes}
-              state={rowStateOf(downloads[mp3Key])}
-              onStart={() => onDownload("mp3")}
+              tags={[`${mp3Kbps} kbps`]}
+              // While it runs the bar counts what is fetched, not the MP3.
+              size={
+                mp3State.at === "running"
+                  ? info.audioEstimatedBytes
+                  : (mp3Bytes(info.duration, mp3Kbps) ?? info.audioEstimatedBytes)
+              }
+              state={mp3State}
+              onStart={() => onDownload("mp3", mp3Kbps)}
               onCancel={() => onStop(mp3Key)}
             />
           </div>

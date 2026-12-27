@@ -5,7 +5,7 @@
 # yt2mp
 
 **Paste a link, keep the file.**
-A free desktop app that downloads from YouTube, Spotify, TikTok, Instagram, X and Twitch,
+A free desktop app that downloads from YouTube, Spotify, Deezer, TikTok, Instagram, X and Twitch,
 converts to 34 formats, and has a browser built in. No account, no server, no ads.
 
 [![release](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
@@ -34,8 +34,8 @@ Everything is on the **[latest release](https://github.com/yt2mp/yt2mp/releases/
 
 ## What it does
 
-- **Download.** A video, a playlist, a Spotify song, album or playlist (matched on
-  YouTube Music), a TikTok, a reel, a post or a Twitch VOD. Pick MP3 or a video quality
+- **Download.** A video, a playlist, a Spotify or Deezer song, album or playlist (matched on
+  YouTube Music), a TikTok, a reel, a post or a Twitch VOD. Pick MP3 (128, 192 or 320 kbps) or a video quality
   and go. Every quality shows the size of the file you will actually get.
 - **H.264 or AV1.** H.264 plays everywhere. AV1 is the same picture in up to half the
   bytes, but older PCs stutter on it. One switch picks, and the sizes follow it.
@@ -79,7 +79,7 @@ maintainers. The app talks to other services only when you ask it to, and only w
 the request needs:
 
 - The link you paste goes to the site it belongs to, to fetch the file.
-- **AI search** sends the words you typed, and the Spotify match check a song title,
+- **AI search** sends the words you typed, and the Spotify and Deezer match check a song title,
   artist and length, to this project's server, which passes them to
   [Groq](https://groq.com) and keeps no copy. Nothing at all if you use neither. With
   your own Groq key (Settings, AI) the app talks to Groq directly.
@@ -96,8 +96,8 @@ the request needs:
   read right away, so its answer is ready sooner.
 
 Downloads, history and settings are stored on your computer and nowhere else. The AI
-features have a small daily allowance on the shared keys (5 searches and 5 Spotify
-checks per 24 hours); your own free Groq key removes the limit.
+features have a small daily allowance on the shared keys (5 searches and 5 song
+match checks per 24 hours); your own free Groq key removes the limit.
 
 ## Code signing policy
 

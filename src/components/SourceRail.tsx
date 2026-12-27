@@ -4,6 +4,7 @@ import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
 import { useIconSet } from "@/lib/iconSet";
 import { savePrefs, usePrefs } from "@/lib/prefs";
 import {
+  DeezerLogo,
   InstagramLogo,
   TikTokLogo,
   SpotifyLogo,
@@ -137,6 +138,7 @@ function HistoryIcon() {
 export const TABS: TabDef[] = [
   { id: "youtube", label: "YouTube", short: "YouTube", icon: YouTubeLogo },
   { id: "spotify", label: "Spotify", short: "Spotify", icon: SpotifyLogo },
+  { id: "deezer", label: "Deezer", short: "Deezer", icon: DeezerLogo },
   { id: "tiktok", label: "TikTok", short: "TikTok", icon: TikTokLogo },
   { id: "instagram", label: "Instagram", short: "Insta", icon: InstagramLogo },
   { id: "twitter", label: "X", short: "X", icon: XLogo },
@@ -169,7 +171,7 @@ export function orderedTabs(order: TabId[]): TabDef[] {
 }
 
 /// The sites' own logos: whatever icon style is chosen, these stay.
-const BRAND = new Set<TabId>(["youtube", "spotify", "tiktok", "instagram", "twitter", "twitch"]);
+const BRAND = new Set<TabId>(["youtube", "spotify", "deezer", "tiktok", "instagram", "twitter", "twitch"]);
 
 /// How far a lifted entry has moved, the slot it would land in, and whether
 /// it has been let go and is settling into that slot.
