@@ -10,9 +10,12 @@ mod browsers;
 mod cache_node;
 mod convert;
 mod groq;
+mod instagram;
+mod logins;
 mod quota;
 mod platform;
 mod scan;
+mod search;
 mod settings;
 mod sponsor;
 mod spotify;
@@ -39,12 +42,18 @@ struct Downloads {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum InfoResult {
-    Video { video: ytdlp::VideoInfo },
+    Video {
+        video: ytdlp::VideoInfo,
+        /// AI search only: the next likeliest videos.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        others: Vec<search::Hit>,
+    },
     Playlist { playlist: ytdlp::PlaylistInfo },
+    /// Pictures, or several pictures and videos under one link.
+    Post { post: instagram::Post },
 }
 
-/// Resolves a link (single item or collection) or, in AI mode, a
-/// Groq-rewritten search query.
+/// Resolves a link (single item or collection) or, in AI mode, a description.
 ///
 /// URL validation is deliberately shallow: this checks only that the input
 /// looks like a link and works out which site it belongs to. Deciding whether
@@ -52,7 +61,7 @@ enum InfoResult {
 /// and re-implementing per-site URL shapes here would reject valid links the
 /// moment a site changed one.
 #[tauri::command]
-async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
+async fn fetch_info(app: AppHandle, url: String, mode: String) -> Result<InfoResult, String> {
     let clean = url.trim().to_string();
     if clean.is_empty() {
         return Err(if mode == "ai" {
@@ -62,14 +71,14 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
         });
     }
 
-    // AI mode never touches URL parsing — it always goes through Groq to turn
-    // the request into a search query, then ytsearch1 (YouTube only).
+    // AI mode never touches URL parsing: the words go to search.rs.
     if mode == "ai" {
-        let query = groq::refine_search_query(&clean).await;
-        let video = ytdlp::search_video_info(&query).await.map_err(|e| {
-            if e == platform::BOT_CHECK { e } else { "No results found for that search.".into() }
-        })?;
-        return Ok(InfoResult::Video { video });
+        let mut hits = search::find(&clean).await?;
+        let first = hits.remove(0);
+        let video = ytdlp::get_video_info(&first.url(), platform::Platform::YouTube)
+            .await
+            .map_err(|e| platform::explain_error(&e, platform::Platform::YouTube))?;
+        return Ok(InfoResult::Video { video, others: hits });
     }
 
     let Some(detected) = platform::detect(&clean) else {
@@ -87,19 +96,68 @@ async fn fetch_info(url: String, mode: String) -> Result<InfoResult, String> {
         return Ok(InfoResult::Playlist { playlist });
     }
 
+    logins::refresh(&app, detected).await;
+    if detected == platform::Platform::Instagram {
+        return instagram_info(&clean).await;
+    }
+
     let video = ytdlp::get_video_info(&clean, detected)
         .await
         .map_err(|e| platform::explain_error(&e, detected))?;
-    Ok(InfoResult::Video { video })
+    Ok(InfoResult::Video { video, others: Vec::new() })
+}
+
+/// A lone video goes to yt-dlp, which knows its qualities. Everything else on
+/// Instagram, and a video yt-dlp is refused, comes from src/instagram.rs.
+async fn instagram_info(url: &str) -> Result<InfoResult, String> {
+    let site = platform::Platform::Instagram;
+    let cookie = logins::header(site);
+    let code = match instagram::parse(url) {
+        Some(instagram::Link::Post(code)) => Some(code),
+        Some(story) => {
+            let cookie = cookie.ok_or_else(|| platform::needs_login(site))?;
+            return Ok(InfoResult::Post { post: instagram::story(&story, &cookie).await? });
+        }
+        None => None,
+    };
+    let public = match &code {
+        Some(code) => instagram::public(code).await,
+        None => None,
+    };
+    if let Some(post) = public.clone().filter(|p| !p.is_single_video()) {
+        return Ok(InfoResult::Post { post });
+    }
+    let refused = match ytdlp::get_video_info(url, site).await {
+        Ok(video) => return Ok(InfoResult::Video { video, others: Vec::new() }),
+        Err(e) => platform::explain_error(&e, site),
+    };
+    if let Some(post) = public {
+        return Ok(InfoResult::Post { post });
+    }
+    match (code, cookie) {
+        (Some(code), Some(cookie)) => {
+            let post = instagram::signed(&code, &cookie).await.map_err(|_| refused)?;
+            Ok(InfoResult::Post { post })
+        }
+        // The photos can be saved, only not without being let in.
+        (Some(_), None) if refused == platform::ONLY_PHOTOS => Err(platform::needs_login(site)),
+        _ => Err(refused),
+    }
 }
 
 /// One link of several pasted at once: see `ytdlp::brief`. YouTube is read
 /// without its format work, which is the slow part and not needed for a row.
 #[tauri::command]
-async fn link_brief(url: String) -> Result<Vec<ytdlp::PlaylistEntry>, String> {
+async fn link_brief(app: AppHandle, url: String) -> Result<Vec<ytdlp::PlaylistEntry>, String> {
     let Some(detected) = platform::detect(&url) else {
         return Err("That doesn't look like a link.".into());
     };
+    if detected == platform::Platform::Instagram {
+        logins::refresh(&app, detected).await;
+        if let InfoResult::Post { post } = instagram_info(&url).await? {
+            return Ok(post_rows(post));
+        }
+    }
     let read_as = match detected {
         platform::Platform::YouTube => platform::Platform::Other,
         other => other,
@@ -107,6 +165,25 @@ async fn link_brief(url: String) -> Result<Vec<ytdlp::PlaylistEntry>, String> {
     ytdlp::brief(&url, read_as)
         .await
         .map_err(|e| platform::explain_error(&e, detected))
+}
+
+/// A post's pictures and videos as rows of a list.
+fn post_rows(post: instagram::Post) -> Vec<ytdlp::PlaylistEntry> {
+    let many = post.items.len() > 1;
+    let name = post.title();
+    post.items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| ytdlp::PlaylistEntry {
+            id: format!("{}-{i}", post.id),
+            title: if many { format!("{name} {}", i + 1) } else { name.clone() },
+            url: item.url,
+            duration: item.duration,
+            uploader: post.owner.clone(),
+            thumbnail: item.thumb,
+            photo: !item.video,
+        })
+        .collect()
 }
 
 /// What a Spotify or Deezer link names.
@@ -147,6 +224,7 @@ async fn music_info(url: &str, site: platform::Platform) -> Result<InfoResult, S
                     duration: t.duration,
                     uploader: t.artist_line(),
                     thumbnail: t.cover.clone().unwrap_or_default(),
+                    photo: false,
                 })
                 .collect();
             return Ok(InfoResult::Playlist {
@@ -171,7 +249,7 @@ async fn music_info(url: &str, site: platform::Platform) -> Result<InfoResult, S
     video.can_embed = false;
     video.webpage_url = found.candidate.watch_url();
     video.source_url = Some(song.url);
-    Ok(InfoResult::Video { video })
+    Ok(InfoResult::Video { video, others: Vec::new() })
 }
 
 /// Turns a video title into a filename that is safe on Windows/macOS/Linux.
@@ -594,6 +672,33 @@ async fn save_text(app: AppHandle, folder: String, name: String, content: String
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Saves a picture the interface drew itself (a QR code), base64 in.
+#[tauri::command]
+async fn save_drawing(app: AppHandle, name: String, ext: String, data: String) -> Result<String, String> {
+    use base64::Engine;
+    if !["png", "svg"].contains(&ext.as_str()) {
+        return Err("That isn't an image address.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| "Couldn't save the image.".to_string())?;
+    let Some(root) = download_folder_or_ask(&app).await? else {
+        return Err("Save cancelled".into());
+    };
+    let path = unique_path(&root.join(format!("{}.{ext}", branded(&safe_file_name(&name)))));
+    tokio::fs::write(&path, bytes)
+        .await
+        .map_err(|_| "Couldn't save the image.".to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// A small picture of a file on the converter's list: a frame of a video, the
+/// cover of a song. None when it has neither.
+#[tauri::command]
+async fn file_thumb(path: String) -> Option<String> {
+    convert::thumb(std::path::Path::new(&path)).await
+}
+
 /// Saves subtitle tracks as .srt next to the other extras: one language, or
 /// several with commas between. `auto` lets machine-made ones stand in for a
 /// language nobody wrote.
@@ -671,15 +776,49 @@ async fn save_image(
     page: String,
     folder: Option<String>,
 ) -> Result<String, String> {
-    const MAX: usize = 80 * 1024 * 1024;
-    let parsed = reqwest::Url::parse(&url).map_err(|_| "That isn't an image address.".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("That isn't an image address.".into());
-    }
     let Some(root) = download_folder_or_ask(&app).await? else {
         return Err("Save cancelled".into());
     };
+    let (parsed, bytes, ext) = fetch_picture(&url, &page).await?;
 
+    let stem: String = parsed
+        .path_segments()
+        .and_then(|s| s.last())
+        .map(|f| f.rsplit_once('.').map_or(f, |(s, _)| s))
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let stem = if stem.is_empty() { "image".to_string() } else { stem };
+    let site = match folder.as_deref().map(safe_name) {
+        Some(f) if !f.is_empty() => f,
+        _ => parsed
+            .host_str()
+            .unwrap_or("images")
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+            .collect(),
+    };
+
+    let dir = root.join(&site);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|_| "Couldn't make the folder.".to_string())?;
+    let path = unique_path(&dir.join(format!("{}.{ext}", branded(&stem))));
+    tokio::fs::write(&path, &bytes)
+        .await
+        .map_err(|_| "Couldn't save the image.".to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// One picture and the extension its type calls for.
+async fn fetch_picture(url: &str, page: &str) -> Result<(reqwest::Url, Vec<u8>, &'static str), String> {
+    const MAX: usize = 80 * 1024 * 1024;
+    let parsed = reqwest::Url::parse(url).map_err(|_| "That isn't an image address.".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("That isn't an image address.".into());
+    }
     let resp = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(40))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -712,42 +851,16 @@ async fn save_image(
     if bytes.len() > MAX {
         return Err("That image is too large.".into());
     }
-
-    let stem: String = parsed
-        .path_segments()
-        .and_then(|s| s.last())
-        .map(|f| f.rsplit_once('.').map_or(f, |(s, _)| s))
-        .unwrap_or("")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .take(80)
-        .collect();
-    let stem = if stem.is_empty() { "image".to_string() } else { stem };
-    let site = match folder.as_deref().map(safe_name) {
-        Some(f) if !f.is_empty() => f,
-        _ => parsed
-            .host_str()
-            .unwrap_or("images")
-            .chars()
-            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
-            .collect(),
-    };
-
-    let dir = root.join(&site);
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|_| "Couldn't make the folder.".to_string())?;
-    let path = unique_path(&dir.join(format!("{stem}.{ext}")));
-    tokio::fs::write(&path, &bytes)
-        .await
-        .map_err(|_| "Couldn't save the image.".to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+    Ok((parsed, bytes.to_vec(), ext))
 }
 
-/// The deep pass. Returns the merged list, so the UI replaces its rows with
-/// this rather than having to combine two results itself.
+/// The deep pass: only the page's links, `scan_page_quick` runs beside it.
+/// Rows go out one by one as they are found, and all together at the end.
 #[tauri::command]
-async fn scan_page_deep(url: String) -> Result<Vec<scan::Found>, String> {
+async fn scan_page_deep(
+    url: String,
+    on_found: tauri::ipc::Channel<scan::Found>,
+) -> Result<Vec<scan::Found>, String> {
     let clean = url.trim();
     if clean.is_empty() {
         return Err("Paste the address of the page you want to search.".into());
@@ -756,8 +869,10 @@ async fn scan_page_deep(url: String) -> Result<Vec<scan::Found>, String> {
         return Err("That doesn't look like a link. Paste a page address.".into());
     }
 
-    let deep = scan::deep(clean).await?;
-    Ok(scan::merge(scan::quick(clean).await.unwrap_or_default(), deep))
+    let report = std::sync::Arc::new(move |f: &scan::Found| {
+        let _ = on_found.send(f.clone());
+    });
+    Ok(scan::merge(Vec::new(), scan::deep(clean, report).await?))
 }
 
 /// One picked file: either something convertible, or a named reason it is not.
@@ -954,7 +1069,9 @@ async fn start_download(
     } else {
         url
     };
-    if !["mp3", "mp4", "m4a", "opus"].contains(&format.as_str()) {
+    // A picture has no stream to pick: fetched whole, named by its own type.
+    let photo = format == "photo";
+    if !photo && !["mp3", "mp4", "m4a", "opus"].contains(&format.as_str()) {
         return Err("Format must be mp3, mp4, m4a or opus.".into());
     }
 
@@ -991,6 +1108,19 @@ async fn start_download(
         }
         None => dir,
     };
+    if photo {
+        let (_, bytes, ext) = fetch_picture(&url, page.as_deref().unwrap_or("")).await?;
+        let claim = Claim::new(&dir.join(format!("{}.{ext}", branded(&safe_file_name(&title)))));
+        tokio::fs::write(&claim.path, &bytes)
+            .await
+            .map_err(|_| "Couldn't save the image.".to_string())?;
+        let size = ytdlp::Transfer { downloaded: bytes.len() as u64, speed: None, eta: None };
+        let _ = app.emit(
+            "download:progress",
+            ProgressEvent { id, percent: 100.0, stage: "Saved".into(), transfer: Some(size) },
+        );
+        return Ok(claim.path.to_string_lossy().into_owned());
+    }
     let claim = Claim::new(&dir.join(&default_name));
     let dest = claim.path.clone();
 
@@ -1005,6 +1135,7 @@ async fn start_download(
         downloads.inner.lock().unwrap().insert(id.clone(), tx);
     }
 
+    logins::refresh(&app, detected).await;
     // The sites yt2mp knows have their own rules for sign-in.
     let access = match page {
         Some(page) if detected == platform::Platform::Other => {
@@ -1355,6 +1486,10 @@ pub fn run() {
                 std::thread::spawn(move || ytdlp::clear_partials(&dir, started));
             }
             fit_window_to_screen(app.handle());
+            // Opens filling the screen; the size above is what it goes back to.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.maximize();
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1379,6 +1514,8 @@ pub fn run() {
             scan_images,
             save_image,
             save_text,
+            save_drawing,
+            file_thumb,
             save_subs,
             save_a_copy,
             file_size,
@@ -1409,7 +1546,9 @@ pub fn run() {
             tabs::tab_scan,
             tabs::tab_locked,
             tabs::tab_images,
-            tabs::clear_browsing_data
+            tabs::clear_browsing_data,
+            logins::site_logins,
+            logins::site_logout
         ])
         .run(tauri::generate_context!())
         .expect("error while running yt2mp");

@@ -10,13 +10,12 @@
    the content column was never using anyway. */
 
 .rail {
+  position: relative;
   user-select: none;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   width: 66px;
-  padding: 6px 0;
-  gap: 2px;
   /* The window's own ground, no line beside it: the app's tab in the title
      bar opens into this corner, and a darker column cut across its foot. */
   background: var(--bg);
@@ -24,6 +23,17 @@
      into unreadable slivers. */
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+/* The entries share the whole height, so the first touches the title bar and
+   the last the window's foot, whichever they are: no strip of ground is left
+   over at either end. */
+.rail-in {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
 }
 
 .rail::-webkit-scrollbar {
@@ -35,12 +45,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  flex: 1 0 45px;
   margin: 0 6px;
-  padding: 8px 2px 6px;
-  border: none;
-  border-radius: 9px;
+  padding: 0;
+  /* Keeps the hover ground of two neighbours apart. */
+  border: solid transparent;
+  border-width: 2px 0;
+  border-radius: 12px;
   background: none;
+  background-clip: padding-box;
   color: var(--text-3);
   font-size: 0.62rem;
   font-weight: 600;
@@ -54,27 +69,68 @@
   background: var(--surface-2);
 }
 
-.rail-item:active .rail-icon {
-  transform: scale(0.92);
+/* The active source: the site's colour comes in from the window edge and runs
+   out into the page's own ground, so the entry and the page are one piece. It
+   glides from entry to entry. The logo is never tinted, it is the site's. */
+.rail-glider {
+  --ground: #000;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(100% / var(--n));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--c) var(--wash, 62%), var(--ground)),
+    var(--ground) 92%
+  );
+  pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), --c 0.32s ease;
 }
 
-/* The active source: a tile washed in the site's colour, a bar on the
-   window edge beside it, and the name in full-strength text. The logo
-   itself is never tinted — it is the site's, in the site's colours. */
-.rail-item-active {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
+/* The page's ground, --pb in screens.css. */
+:root[data-theme="light"] .rail-glider {
+  --ground: #faf6ee;
 }
 
-.rail-item-active::before {
+/* Pure white or black washes out harder than a colour does. */
+.page-twitter .rail-glider {
+  --wash: 34%;
+}
+
+.rail-glider::before {
   content: "";
   position: absolute;
-  left: -6px;
-  top: 9px;
-  bottom: 9px;
+  inset: 0 auto 0 0;
   width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
+  background: var(--c);
+}
+
+/* The two inner corners where the entry opens into the page. */
+.rail-glider::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -9px;
+  bottom: -9px;
+  width: 9px;
+  background:
+    radial-gradient(circle at 0 0, transparent 8.5px, var(--ground) 9px) top / 9px 9px no-repeat,
+    radial-gradient(circle at 0 100%, transparent 8.5px, var(--ground) 9px) bottom / 9px 9px no-repeat;
+}
+
+/* Held by the pointer: it follows without lagging behind. */
+.rail-glider-held {
+  transition: none;
+}
+
+.rail-item-active {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.rail-item-active .rail-icon {
+  transform: scale(1.32);
 }
 
 .rail-icon {
@@ -83,7 +139,11 @@
   place-items: center;
   width: 30px;
   height: 22px;
-  transition: transform 0.12s ease;
+  transition: transform 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.rail-item:active .rail-icon {
+  transform: scale(0.92);
 }
 
 /* Every mark fits the same 17px box, so a square logo (Instagram,
@@ -106,10 +166,14 @@
 }
 
 .rail-name {
-  max-width: 100%;
+  /* Wider than the item on purpose: the longest word in ten languages
+     reaches into the rail's own margin instead of ending in dots. */
+  max-width: 66px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* The same for every script, or taller ones push the last tab out. */
+  line-height: 12px;
 }
 
 /* Sits on the mark itself: a source that is currently broken should
@@ -151,6 +215,11 @@
   transition: box-shadow 0.15s ease;
 }
 
+/* Its colour comes along underneath. */
+.rail-lifted.rail-item-active {
+  background: none;
+}
+
 .rail-lifted.rail-settling {
   transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s ease;
 }
@@ -159,7 +228,47 @@
   transition: transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
 
+/* A tall window: the entries stand further apart, so they are drawn larger. */
+@media (min-height: 860px) {
+  .rail {
+    width: 78px;
+  }
+
+  .rail-item {
+    gap: 7px;
+    font-size: 0.7rem;
+  }
+
+  .rail-icon {
+    height: 26px;
+  }
+
+  .rail-icon svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .rail-youtube .rail-icon svg {
+    width: 26px;
+  }
+
+  .rail-twitter .rail-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .rail-name {
+    max-width: 78px;
+    line-height: 13px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .rail-glider,
+  .rail-icon {
+    transition: none;
+  }
+
   .rail-making-room,
   .rail-lifted.rail-settling {
     transition-duration: 0.01s;

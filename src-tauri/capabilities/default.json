@@ -98,11 +98,15 @@
     "allow-scan-images",
     "allow-save-image",
     "allow-save-text",
+    "allow-save-drawing",
+    "allow-file-thumb",
     "allow-save-subs",
     "allow-tab-scan",
     "allow-tab-locked",
     "allow-set-tray",
     "allow-tab-images",
-    "allow-clear-browsing-data"
+    "allow-clear-browsing-data",
+    "allow-site-logins",
+    "allow-site-logout"
   ]
 }

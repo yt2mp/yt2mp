@@ -221,22 +221,76 @@ pub async fn check_key(key: &str) -> Result<(), String> {
 
 /// The prompts below are the person's-own-key copies; the server has its own
 /// (web/lib/ai.ts) and the two are kept the same.
-async fn call_groq(input: &str) -> Result<String, String> {
-    let body = json!({
-        "model": "openai/gpt-oss-20b",
-        "messages": [
-            {
-                "role": "system",
-                "content": "Convert the user's request into a short, precise YouTube search query (artist + song/video title, no extra words). Reply with only the query, nothing else."
-            },
-            { "role": "user", "content": input }
-        ],
+const PLAN_PROMPT: &str = r#"Someone remembers a video or a song and describes it in their own words, in any language. Work out what they most likely mean, then write YouTube searches that would find it.
+Reply with JSON only: {"guess": "<artist and title, or what the video is>", "queries": ["...", "..."]}
+- People mostly remember famous things. Before anything else, go through the world's best known songs, clips, films and videos that fit the details (clothes, dance, story, sound), and name the one that fits best.
+- 2 queries, best first. If you have a guess, the first query is its real artist and title, in its original language.
+- The second one takes a different route: the description in other words, or a second candidate.
+- For words of a song, one query is the words themselves.
+- Never invent a title you are not sure exists; describe instead."#;
+
+const PICK_PROMPT: &str = r#"Someone described a video or song. Below are YouTube results. Pick the one they mean.
+A result seen by many millions that fits the description beats an obscure one whose title happens to repeat its words.
+Prefer the original upload: the artist's or maker's own channel, the official video, the most viewed. Avoid covers, reactions, live, sped up, karaoke, shorts and compilations unless asked for.
+Reply with JSON only: {"best": <number>, "others": [<number>, <number>]} where others are the next most likely, or {"best": null, "others": []} if none fits."#;
+
+/// What to search for, for someone's description.
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan {
+    pub guess: String,
+    pub queries: Vec<String>,
+}
+
+fn chat(model: &str, system: &str, user: &str) -> serde_json::Value {
+    json!({
+        "model": model,
+        "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         "temperature": 0.2,
         // The model reasons before it answers, and the reasoning counts here.
-        "max_completion_tokens": 200,
-        "reasoning_effort": "low"
-    });
-    metered(Use::Search, &body, "search", json!({ "text": input })).await
+        "max_completion_tokens": 1200,
+        "reasoning_effort": "low",
+        "response_format": { "type": "json_object" }
+    })
+}
+
+/// Step one of an AI search: the description as YouTube searches.
+pub async fn plan_search(words: &str) -> Result<Plan, String> {
+    let body = chat("openai/gpt-oss-120b", PLAN_PROMPT, words);
+    let text = metered(Use::Search, &body, "plan", json!({ "text": words })).await?;
+    let v: serde_json::Value = serde_json::from_str(text.trim()).map_err(|e| format!("Unreadable plan: {e}"))?;
+    let queries = v["queries"].as_array().map(|q| q.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+    Ok(Plan { guess: v["guess"].as_str().unwrap_or("").to_string(), queries: queries.unwrap_or_default() })
+}
+
+/// Step two: which of the results it is, as 0-based places, best first. Part
+/// of the search `plan_search` already counted, so it takes nothing more from
+/// the allowance.
+pub async fn pick_result(words: &str, guess: &str, results: &[String]) -> Result<Vec<usize>, String> {
+    let text = match quota::own_key() {
+        Some(key) => {
+            let list: Vec<String> = results.iter().enumerate().map(|(i, r)| format!("{}. {r}", i + 1)).collect();
+            let user = format!("Description: {words}\nMy guess: {guess}\n\nResults:\n{}", list.join("\n"));
+            complete(&[key], &OWN_CURSOR, &chat("openai/gpt-oss-20b", PICK_PROMPT, &user)).await?
+        }
+        None if server_down() => return Err("The AI server is not answering".into()),
+        None => match ask_server("pick", json!({ "text": words, "guess": guess, "results": results })).await {
+            Ok(text) => text,
+            Err(Remote::Limit) => return Err("limit".into()),
+            Err(Remote::Failed(why)) => return Err(why),
+        },
+    };
+    parse_pick(&text, results.len())
+}
+
+fn parse_pick(text: &str, count: usize) -> Result<Vec<usize>, String> {
+    let v: serde_json::Value = serde_json::from_str(text.trim()).map_err(|e| format!("Unreadable choice: {e}"))?;
+    let others = v["others"].as_array().cloned().unwrap_or_default();
+    Ok(std::iter::once(v["best"].clone())
+        .chain(others)
+        .filter_map(|n| n.as_u64())
+        .filter(|n| (1..=count as u64).contains(n))
+        .map(|n| n as usize - 1)
+        .collect())
 }
 
 /// Sends one chat request, rotating through `keys` until one answers.
@@ -313,16 +367,6 @@ async fn complete(
     Err(last_error)
 }
 
-/// Refines the query, falling back to the raw input if Groq is unreachable,
-/// unconfigured, or every key is rate-limited — the feature degrades instead
-/// of breaking.
-pub async fn refine_search_query(input: &str) -> String {
-    match call_groq(input).await {
-        Ok(text) => text.trim_matches(|c| c == '"' || c == '\'').to_string(),
-        Err(_) => input.to_string(),
-    }
-}
-
 /// The verdict on a set of YouTube Music candidates for one Spotify or Deezer track.
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -397,6 +441,13 @@ fn parse_verdict(text: &str, count: usize) -> Result<Verdict, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choices_are_read_and_bounded() {
+        assert_eq!(parse_pick(r#"{"best": 3, "others": [1, 9]}"#, 5), Ok(vec![2, 0]));
+        assert_eq!(parse_pick(r#"{"best": null, "others": []}"#, 5), Ok(vec![]));
+        assert!(parse_pick("nope", 5).is_err());
+    }
 
     #[test]
     fn verdicts_are_read_and_bounded() {

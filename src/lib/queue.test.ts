@@ -85,3 +85,14 @@ test("Stop works while a link is still being looked up", async () => {
   });
   expect(await quick).toBe("ok");
 });
+
+test("another quality of the same video is another download", async () => {
+  let finish!: (path: string) => void;
+  const at = (id: string, quality: number) => ({ id, url: "v", title: id, format: "mp4" as const, quality });
+  const big = runQueued(at("big", 1080), () => new Promise((r) => { finish = r; }));
+  const small = runQueued(at("small", 720), async () => "small.mp4");
+  expect(runQueued(at("again", 720), async () => "x")).rejects.toBe("Already downloading");
+  finish("big.mp4");
+  expect(await big).toBe("big.mp4");
+  expect(await small).toBe("small.mp4");
+});

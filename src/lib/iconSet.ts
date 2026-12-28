@@ -9,6 +9,8 @@ const loaders = {
   fluent: () => import("@/lib/icons/fluent"),
   kde: () => import("@/lib/icons/kde"),
   gnome: () => import("@/lib/icons/gnome"),
+  // CachyOS ships KDE's own set; StyleGlyph draws it in its turquoise.
+  cachyos: () => import("@/lib/icons/kde"),
 };
 
 const loaded: Partial<Record<IconStyle, StyledSet>> = {};

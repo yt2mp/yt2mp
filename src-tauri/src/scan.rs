@@ -175,13 +175,26 @@ fn find_all_video_ids(html: &str) -> Vec<String> {
 fn decode_entities(raw: &str) -> String {
     // &amp; last: decoding it first would turn "&amp;lt;" into "<" instead of
     // the literal "&lt;" the page actually meant.
+    let mut raw = raw.to_string();
+    // "&#039;" and "&#x27;", which many news sites write into their titles.
+    let mut from = 0;
+    while let Some(at) = raw[from..].find("&#").map(|i| i + from) {
+        let end = raw[at..].find(';').filter(|e| *e <= 9);
+        let code = end.map(|e| raw[at + 2..at + e].to_ascii_lowercase());
+        let c = code.and_then(|c| match c.strip_prefix('x') {
+            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+            None => c.parse().ok(),
+        });
+        if let (Some(c), Some(end)) = (c.and_then(char::from_u32), end) {
+            raw.replace_range(at..=at + end, &c.to_string());
+        }
+        // Past this one either way: what it decoded to is text, not markup.
+        from = at + raw[at..].chars().next().map_or(1, char::len_utf8);
+    }
     raw.replace("&quot;", "\"")
-        .replace("&#39;", "'")
         .replace("&apos;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&#x2F;", "/")
-        .replace("&#47;", "/")
         .replace("&amp;", "&")
 }
 
@@ -259,7 +272,7 @@ async fn get(url: &str) -> Result<reqwest::Response, String> {
         .timeout(PAGE_TIMEOUT)
         .user_agent(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+             (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
         )
         .build()
         .map_err(|_| "Could not start the scan.".to_string())?;
@@ -271,8 +284,8 @@ async fn get(url: &str) -> Result<reqwest::Response, String> {
         .map_err(|_| "Couldn't open that page. Check the link, or your connection.".to_string())
 }
 
-/// Takes the copy-protected streams out of `rows`; true when there were any.
-/// A page often names its streams before anything plays them, so each
+/// Takes the copy-protected and the dead streams out of `rows`; true when any
+/// was copy-protected. A page often names its streams before anything plays them, so each
 /// playlist is asked. One that doesn't answer keeps its row: it may only want
 /// the page's sign-in, which the download can offer and this can't.
 async fn drop_locked(rows: Vec<Found>) -> (Vec<Found>, bool) {
@@ -282,28 +295,70 @@ async fn drop_locked(rows: Vec<Found>) -> (Vec<Found>, bool) {
             let url = row.url.clone();
             is_playlist(&url).then(|| {
                 tokio::spawn(async move {
-                    let text = get(&url).await.ok()?.text().await.ok()?;
-                    Some(is_locked_playlist(&text))
+                    let answer = get(&url).await.ok()?;
+                    // Gone for good: news sites leave run-out addresses in
+                    // their pages, and a row for one can only fail.
+                    let gone = matches!(answer.status().as_u16(), 404 | 410);
+                    let text = answer.text().await.ok()?;
+                    Some((gone, is_locked_playlist(&text), text.contains("#EXTINF"), text.contains("#EXT-X-STREAM-INF")))
                 })
             })
         })
         .collect();
     let (mut open, mut any) = (Vec::new(), false);
+    let mut masters = std::collections::HashSet::new();
     for (row, check) in rows.into_iter().zip(checks) {
-        let locked = match check {
-            Some(check) => matches!(check.await, Ok(Some(true))),
-            None => false,
+        let (gone, locked, pieces, master) = match check {
+            Some(check) => check.await.ok().flatten().unwrap_or_default(),
+            None => Default::default(),
         };
         any |= locked;
-        if !locked {
-            open.push(row);
+        if master && !locked {
+            masters.insert(owner(&row.url).to_string());
+        }
+        if !locked && !gone {
+            open.push((row, pieces && !master));
         }
     }
+    // One quality of a stream whose full playlist is in the list too. Players
+    // sign those addresses anew each time, so they can't be matched by name.
+    let open = open.into_iter().filter(|(row, one)| !(*one && masters.contains(owner(&row.url)))).map(|(row, _)| row).collect();
     (open, any)
 }
 
+/// The last two labels of an address's host: who serves it.
+fn owner(url: &str) -> &str {
+    let host = url.split('/').nth(2).unwrap_or("");
+    host.rmatch_indices('.').nth(1).map_or(host, |(i, _)| &host[i + 1..])
+}
+
+/// A link to an account, not to a video: the "follow us" row in a page's foot.
+/// yt-dlp would open the whole account, and its latest videos turned up as if
+/// they were on the page.
+fn is_profile(url: &str) -> bool {
+    let bare = url.split(['?', '#']).next().unwrap_or(url);
+    let mut parts = bare.split('/').skip(3).filter(|p| !p.is_empty());
+    let (first, second) = (parts.next().unwrap_or(""), parts.next());
+    match owner(url) {
+        "youtube.com" => first.starts_with('@') || matches!(first, "channel" | "user" | "c"),
+        "tiktok.com" => first.starts_with('@') && second.is_none(),
+        "instagram.com" | "x.com" | "twitter.com" | "facebook.com" | "twitch.tv" | "vimeo.com" | "dailymotion.com" => {
+            second.is_none() && !first.is_empty() && !first.bytes().all(|b| b.is_ascii_digit()) && first != "watch"
+        }
+        _ => false,
+    }
+}
+
+/// Said when a page puts a "are you human" check in front of itself. That
+/// check is the person's to pass, so the way on is a tab they can see.
+/// src/lib/find.ts knows this sentence.
+pub const ROBOT: &str = "This page wants to check that you're human first.";
+
 async fn fetch_page(url: &str) -> Result<String, String> {
     let response = get(url).await?;
+    if response.headers().get("cf-mitigated").is_some_and(|v| v == "challenge") {
+        return Err(ROBOT.into());
+    }
 
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
@@ -368,14 +423,28 @@ pub async fn quick(page_url: &str) -> Result<Vec<Found>, String> {
     Ok(match value.get("entries").and_then(|e| e.as_array()) {
         Some(entries) => entries
             .iter()
-            .filter_map(|e| found_from(e, Origin::Embedded))
+            .filter_map(|e| {
+                let mut f = found_from(e, Origin::Embedded)?;
+                // Players on an ordinary page all carry the page's address:
+                // each row needs its own file, or they'd be one and the same.
+                if entries.len() > 1 && f.url.trim_end_matches('/') == page_url.trim_end_matches('/') {
+                    let best = e.get("formats").and_then(|x| x.as_array()).and_then(|x| x.last());
+                    let own = best.and_then(|b| b.get("manifest_url").or_else(|| b.get("url"))).or_else(|| e.get("url"));
+                    f.url = own.and_then(|u| u.as_str()).filter(|u| u.starts_with("http"))?.to_string();
+                }
+                Some(f)
+            })
             .collect(),
         None => found_from(&value, Origin::Embedded).into_iter().collect(),
     })
 }
 
+/// Told about each video the moment it is known, so rows appear one by one
+/// instead of all at the end.
+pub type Report = std::sync::Arc<dyn Fn(&Found) + Send + Sync>;
+
 /// The deep pass: harvest the page's links, then ask yt-dlp which it knows.
-pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
+pub async fn deep(page_url: &str, report: Report) -> Result<Vec<Found>, String> {
     let html = fetch_page(page_url).await?;
 
     let base = url_lite::Base::of(page_url)
@@ -388,12 +457,16 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
     // extractor off — so they become rows here.
     let mut direct: Vec<String> = candidates.iter().filter(|u| is_direct_media(u)).cloned().collect();
     direct.extend(media_urls_in(&html));
+    let known = described(&html, page_url);
+    direct.extend(known.iter().map(|k| k.media.clone()).filter(|u| u.starts_with("http")));
     let (mut out, locked) = drop_locked(direct_rows(direct, &title_of(&html))).await;
+    name_rows(&mut out, &known, &html);
+    out.iter().for_each(|f| report(f));
 
     // The page itself is not a candidate: the quick pass already tried it, and
     // including it here would re-run the generic extractor that pass exists for.
     candidates.retain(|c| {
-        !is_direct_media(c) && c.trim_end_matches('/') != page_url.trim_end_matches('/')
+        !is_direct_media(c) && (!is_profile(c) || owner(c) == owner(page_url)) && c.trim_end_matches('/') != page_url.trim_end_matches('/')
     });
 
     // Sort likely media links to the front *before* the cap. The harvest is
@@ -401,10 +474,22 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
     // early would spend the whole budget on them and drop the videos — which
     // is exactly what a 300-link page was measured doing.
     candidates.sort_by_key(|u| !looks_like_media(u));
+    // The same YouTube video linked with a start time or a list beside it
+    // would be looked up once per address, seconds each.
+    let mut once = std::collections::HashSet::new();
+    candidates.retain(|u| match u.split_once("youtube.com/watch?") {
+        Some((_, query)) => once.insert(query.split(['&', '#']).find(|p| p.starts_with("v=")).unwrap_or(query).to_string()),
+        None => true,
+    });
+    let own = same_site_videos(&candidates, page_url);
     candidates.truncate(MAX_CANDIDATES);
 
     if !candidates.is_empty() {
-        let found = probe_candidates(&candidates).await?;
+        let mut found = probe_candidates(&candidates, report.clone()).await;
+        // A site yt-dlp doesn't know: its video pages are opened here instead.
+        if !found.iter().any(|f| owner(&f.url) == owner(page_url)) {
+            found.extend(follow(own, report).await);
+        }
         let have: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
         out.extend(found.into_iter().filter(|f| !have.contains(&f.url)));
     }
@@ -412,6 +497,189 @@ pub async fn deep(page_url: &str) -> Result<Vec<Found>, String> {
         return Err(crate::platform::LOCKED.into());
     }
     Ok(out)
+}
+
+/// How many of a site's own video pages are opened to look inside.
+const MAX_FOLLOWED: usize = 24;
+
+/// Links to the same site that look like pages of single videos, in the order
+/// they were given.
+fn same_site_videos(links: &[String], page_url: &str) -> Vec<String> {
+    let page = page_url.split(['?', '#']).next().unwrap_or(page_url).trim_end_matches('/');
+    let mut seen = std::collections::HashSet::new();
+    links
+        .iter()
+        .map(|u| u.split('#').next().unwrap_or(u))
+        .filter(|u| owner(u) == owner(page_url) && looks_like_media(u))
+        .filter(|u| {
+            let path = u.split('?').next().unwrap_or(u).trim_end_matches('/');
+            // A name or a number at the end, not a section ("/videos").
+            let last = path.rsplit('/').next().unwrap_or("");
+            path != page && (last.len() >= 15 || last.bytes().filter(u8::is_ascii_digit).count() >= 4 || u.contains("?v="))
+        })
+        .filter(|u| seen.insert(u.trim_end_matches('/').to_string()))
+        .take(MAX_FOLLOWED)
+        .map(String::from)
+        .collect()
+}
+
+/// Opens a site's own video pages, a few at a time, and takes the one video
+/// each is about. For the many sites yt-dlp has never heard of, a page that
+/// lists videos has nothing playable on it: only these do.
+async fn follow(pages: Vec<String>, report: Report) -> Vec<Found> {
+    let hands: Vec<_> = deal(&pages, 6)
+        .into_iter()
+        .map(|hand| {
+            let report = report.clone();
+            tokio::spawn(async move {
+                let mut out = Vec::new();
+                for page in hand {
+                    let Ok(Ok(html)) = tokio::time::timeout(std::time::Duration::from_secs(8), fetch_page(&page)).await else {
+                        continue;
+                    };
+                    let (rows, _) = drop_locked(main_video(&html, &page).into_iter().collect()).await;
+                    rows.iter().for_each(|f| report(f));
+                    out.extend(rows);
+                }
+                out
+            })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for hand in hands {
+        out.extend(hand.await.unwrap_or_default());
+    }
+    out
+}
+
+/// The video a page is about: what its structured data describes, else the
+/// first media file it names.
+fn main_video(html: &str, page: &str) -> Option<Found> {
+    let known = described(html, page);
+    let media = match known.iter().find(|k| k.media.starts_with("http")) {
+        Some(k) => vec![k.media.clone()],
+        None => media_urls_in(html),
+    };
+    let title = meta(html, "og:title").unwrap_or_else(|| title_of(html));
+    let mut rows = direct_rows(media, &title);
+    rows.truncate(1);
+    name_rows(&mut rows, &known, html);
+    rows.pop().map(|row| Found { how: Origin::Linked, ..row })
+}
+
+/// A video as a page's structured data (schema.org) describes it.
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Described {
+    #[serde(rename = "url")]
+    media: String,
+    title: String,
+    thumbnail: String,
+    duration: f64,
+}
+
+/// Every VideoObject in the page's JSON-LD. Some sites give a page of
+/// their own as the file's address, which is no file.
+fn described(html: &str, page: &str) -> Vec<Described> {
+    fn text(v: Option<&serde_json::Value>) -> String {
+        match v {
+            Some(serde_json::Value::String(s)) => decode_entities(s.trim()),
+            Some(serde_json::Value::Array(a)) => text(a.first()),
+            Some(o @ serde_json::Value::Object(_)) => text(o.get("url")),
+            _ => String::new(),
+        }
+    }
+    fn walk(v: &serde_json::Value, out: &mut Vec<Described>) {
+        match v {
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            serde_json::Value::Object(o) => {
+                let kind = o.get("@type").map(|t| t.to_string()).unwrap_or_default();
+                if kind.contains("VideoObject") {
+                    out.push(Described {
+                        media: text(o.get("contentUrl")),
+                        title: text(o.get("name")),
+                        thumbnail: text(o.get("thumbnailUrl")),
+                        duration: iso_seconds(&text(o.get("duration"))),
+                    });
+                }
+                o.values().for_each(|x| walk(x, out));
+            }
+            _ => {}
+        }
+    }
+    let mut out: Vec<Described> = Vec::new();
+    for part in html.split("application/ld+json").skip(1) {
+        let Some((_, rest)) = part.split_once('>') else { continue };
+        let body = rest.split("</script").next().unwrap_or("");
+        // Sites paste raw line breaks into their strings, which JSON forbids.
+        let body: String = body.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        if let Ok(v) = serde_json::from_str(body.trim()) {
+            walk(&v, &mut out);
+        }
+    }
+    out.iter_mut().filter(|k| !is_direct_media(&k.media) && owner(&k.media) == owner(page)).for_each(|k| k.media.clear());
+    out
+}
+
+/// "PT1H2M3S" in seconds; 0 for anything else.
+fn iso_seconds(raw: &str) -> f64 {
+    let Some((_, time)) = raw.split_once('T') else { return 0.0 };
+    let (mut total, mut n) = (0.0, String::new());
+    for c in time.chars() {
+        let unit = match c {
+            'H' => 3600.0,
+            'M' => 60.0,
+            'S' => 1.0,
+            _ => {
+                n.push(c);
+                continue;
+            }
+        };
+        total += n.parse::<f64>().unwrap_or(0.0) * unit;
+        n.clear();
+    }
+    total
+}
+
+/// A `<meta>` tag's content by its property or name.
+fn meta(html: &str, name: &str) -> Option<String> {
+    html.split("<meta").skip(1).find_map(|rest| {
+        let tag = &rest[..rest.find('>')?];
+        let is = |key| attr(tag, key).is_some_and(|v| v == name);
+        (is("property") || is("name")).then(|| attr(tag, "content"))?
+    })
+    .and_then(|v| clean_field(&decode_entities(&v)))
+}
+
+/// Gives rows found as bare addresses their own name, picture and length:
+/// from what the page says about that address, else a lone row takes the
+/// page's picture, and several are told apart by their file names.
+fn name_rows(rows: &mut [Found], known: &[Described], html: &str) {
+    let bare = |u: &str| u.split(['?', '#']).next().unwrap_or(u).to_string();
+    let alone = rows.len() == 1;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let k = known.iter().find(|k| bare(&k.media) == bare(&row.url)).or(if alone && known.len() == 1 { known.first() } else { None });
+        if let Some(k) = k {
+            row.thumbnail = k.thumbnail.clone();
+            row.duration = k.duration;
+        }
+        if alone && row.thumbnail.is_empty() {
+            row.thumbnail = meta(html, "og:image").filter(|u| u.starts_with("http")).unwrap_or_default();
+        }
+        match k.filter(|k| !k.title.is_empty()) {
+            Some(k) => row.title = k.title.clone(),
+            None if alone => {}
+            None => row.title = file_words(&row.url).unwrap_or_else(|| format!("{} ({})", row.title, i + 1)),
+        }
+    }
+}
+
+/// A file's name as words, when it has some: "Promo-V15-Desktop.mp4" is
+/// "Promo V15", "a81f3c.mp4" is nothing.
+fn file_words(url: &str) -> Option<String> {
+    let words = stem_words(url);
+    let real = |w: &&String| w.chars().count() > 2 && w.chars().all(char::is_alphabetic);
+    (words.iter().filter(real).count() >= 2).then(|| words.join(" "))
 }
 
 /// The page's `<title>`, for rows that have no title of their own.
@@ -450,6 +718,16 @@ pub struct LivePage {
     /// row for those, they can't be downloaded.
     #[serde(default)]
     pub locked_urls: Vec<String>,
+    /// What stands around each player: its heading, picture and length.
+    #[serde(default)]
+    about: Vec<Described>,
+}
+
+impl LivePage {
+    /// Still behind Cloudflare's "are you human" page.
+    pub fn is_robot_check(&self) -> bool {
+        self.html.contains("/cdn-cgi/challenge-platform/") && self.html.contains("_cf_chl_opt")
+    }
 }
 
 /// Everything the open tab shows: media elements, network traffic, media
@@ -473,6 +751,8 @@ pub async fn from_live(page: LivePage, probe: bool) -> (Vec<Found>, bool) {
     let mut locked = false;
     if probe {
         (out, locked) = drop_locked(out).await;
+        let known: Vec<Described> = described(&page.html, &page.page).into_iter().chain(page.about).collect();
+        name_rows(&mut out, &known, &page.html);
     }
     let mut seen: std::collections::HashSet<String> = out.iter().map(|f| f.url.clone()).collect();
 
@@ -489,6 +769,7 @@ pub async fn from_live(page: LivePage, probe: bool) -> (Vec<Found>, bool) {
         };
         links.retain(|u| {
             !is_direct_media(u)
+                && (!is_profile(u) || owner(u) == owner(&page.page))
                 && !served.contains(&key(u))
                 && u.trim_end_matches('/') != page.page.trim_end_matches('/')
         });
@@ -499,9 +780,8 @@ pub async fn from_live(page: LivePage, probe: bool) -> (Vec<Found>, bool) {
         candidates.retain(|u| once.insert(u.clone()));
         candidates.truncate(MAX_CANDIDATES);
         if !candidates.is_empty() {
-            if let Ok(found) = probe_candidates(&candidates).await {
-                out.extend(found.into_iter().filter(|f| seen.insert(f.url.clone())));
-            }
+            let found = probe_candidates(&candidates, std::sync::Arc::new(|_| {})).await;
+            out.extend(found.into_iter().filter(|f| seen.insert(f.url.clone())));
         }
     }
     (out, locked)
@@ -511,7 +791,8 @@ pub async fn from_live(page: LivePage, probe: bool) -> (Vec<Found>, bool) {
 /// parts out, one row per address.
 fn direct_rows(media: Vec<String>, title: &str) -> Vec<Found> {
     let mut seen = std::collections::HashSet::new();
-    drop_parts(media.into_iter().filter(|u| !is_piece(u)).collect())
+    let media = media.into_iter().filter(|u| !is_piece(u) && !is_ad(u)).collect();
+    one_each(drop_parts(media))
         .into_iter()
         .filter(|u| seen.insert(u.split('?').next().unwrap_or(u).to_string()))
         .map(|u| Found {
@@ -524,6 +805,90 @@ fn direct_rows(media: Vec<String>, title: &str) -> Vec<Found> {
             thumbnail: String::new(),
         })
         .collect()
+}
+
+/// An advert's own video, which plays before or beside the page's.
+fn is_ad(url: &str) -> bool {
+    const SERVERS: [&str; 10] = [
+        "teads.tv", "doubleclick.net", "googlesyndication.com", "2mdn.net", "innovid.com",
+        "adnxs.com", "smartadserver.com", "springserve.com", "flashtalking.com", "adform.net",
+    ];
+    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    SERVERS.contains(&owner(&path))
+        || path.split(['/', '-', '_']).any(|w| matches!(w, "ads" | "advert" | "adverts" | "reklam" | "reklamlar" | "preroll" | "bumper"))
+}
+
+/// The words of a file name without those that only say which cut of the
+/// video it is: its size, its codec, the screen it is meant for.
+fn stem_words(url: &str) -> Vec<String> {
+    let name = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("");
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    stem.split(['-', '_', '.', '+'])
+        .filter(|w| !w.is_empty())
+        .filter(|w| {
+            let w = w.to_ascii_lowercase();
+            let size = w.strip_suffix("kbps").or(w.strip_suffix(['p', 'k'])).is_some_and(number)
+                || w.split_once('x').is_some_and(|(a, b)| a.len() > 2 && number(a) && number(b));
+            !size
+                && !matches!(
+                    w.as_str(),
+                    "hls" | "dash" | "master" | "playlist" | "index" | "manifest" | "h264" | "264" | "h265" | "hevc"
+                        | "av1" | "vp9" | "avc1" | "high" | "medium" | "low" | "sd" | "hd" | "fhd" | "uhd"
+                        | "desktop" | "tablet" | "mobile"
+                )
+        })
+        .map(String::from)
+        .collect()
+}
+
+/// How good a cut is next to others of the same video: a playlist holds every
+/// quality, then the biggest file.
+fn cut_rank(url: &str) -> u32 {
+    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    let name = path.rsplit('/').next().unwrap_or("");
+    let mut rank: u32 = if path.ends_with(".m3u8") { 90_000 } else if path.ends_with(".mpd") { 80_000 } else { 10_000 };
+    for w in name.split(['-', '_', '.', '+']) {
+        rank += match w {
+            "high" | "hd" | "desktop" => 900,
+            "low" | "sd" | "mobile" => return rank.saturating_sub(5_000),
+            // Plays on everything; AV1 doesn't.
+            "h264" | "264" => 50,
+            _ => {
+                let size = w.strip_suffix('p').unwrap_or(w.rsplit_once('x').map_or("", |(_, h)| h));
+                size.parse::<u32>().ok().filter(|n| (100..5000).contains(n)).unwrap_or(0)
+            }
+        };
+    }
+    if path.ends_with(".webm") { rank - 1 } else { rank }
+}
+
+/// The same video in several cuts is one row, its best cut.
+fn one_each(urls: Vec<String>) -> Vec<String> {
+    // A folder named after one video (it has a number in it) that holds a
+    // playlist: the files beside it are that video's too.
+    let homes: std::collections::HashSet<String> = urls
+        .iter()
+        .filter(|u| is_playlist(u) && !u.contains("preview"))
+        .map(|u| dir_of(u).to_string())
+        .filter(|d| d.trim_end_matches('/').rsplit('/').next().unwrap_or("").bytes().filter(u8::is_ascii_digit).count() >= 4)
+        .collect();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for u in urls {
+        let dir = dir_of(&u);
+        let sound = [".mp3", ".m4a"].iter().any(|e| u.split('?').next().unwrap_or(&u).ends_with(e));
+        let key = if homes.contains(dir) { dir.to_string() } else { format!("{dir}{}{sound}", stem_words(&u).join("-").to_lowercase()) };
+        match out.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, best)) => {
+                let rank = |x: &str| cut_rank(x).saturating_sub(if x.contains("preview") { 50_000 } else { 0 });
+                if rank(&u) > rank(best) {
+                    *best = u;
+                }
+            }
+            None => out.push((key, u)),
+        }
+    }
+    out.into_iter().map(|(_, u)| u).collect()
 }
 
 /// A playlist or a whole file, not one of the thousand pieces a player
@@ -552,6 +917,7 @@ pub fn media_urls_in(text: &str) -> Vec<String> {
         .replace("\\/", "/")
         .replace("\\u002F", "/")
         .replace("\\u002f", "/")
+        .replace("\\u0026", "&")
         .replace("&quot;", "\"")
         .replace("&#34;", "\"")
         .replace("&amp;", "&");
@@ -796,30 +1162,34 @@ fn looks_like_media(url: &str) -> bool {
 /// Split over a few yt-dlp processes at once: a link to a known site costs
 /// 2–3 s to look up (measured on YouTube), so a page of 100 video links took
 /// four minutes in one process and ran into the timeout, losing every row.
-/// A chunk that times out now loses only its own rows.
-async fn probe_candidates(urls: &[String]) -> Result<Vec<Found>, String> {
-    const PROCESSES: usize = 6;
-    let size = urls.len().div_ceil(PROCESSES).max(1);
-    let handles: Vec<_> = urls
-        .chunks(size)
-        .map(|chunk| tokio::spawn(probe_chunk(chunk.to_vec())))
+///
+/// The links are dealt out like cards: the list has the likely videos first,
+/// and cut into slices one process got every video while five got the fonts.
+async fn probe_candidates(urls: &[String], report: Report) -> Vec<Found> {
+    let handles: Vec<_> = deal(urls, 6)
+        .into_iter()
+        .map(|hand| tokio::spawn(probe_chunk(hand, report.clone())))
         .collect();
     let mut out = Vec::new();
     for handle in handles {
-        if let Ok(Ok(found)) = handle.await {
-            out.extend(found);
-        }
+        out.extend(handle.await.unwrap_or_default());
     }
-    Ok(out)
+    out
 }
 
-async fn probe_chunk(urls: Vec<String>) -> Result<Vec<Found>, String> {
+fn deal(urls: &[String], hands: usize) -> Vec<Vec<String>> {
+    (0..hands.min(urls.len()))
+        .map(|i| urls.iter().skip(i).step_by(hands).cloned().collect())
+        .collect()
+}
+
+async fn probe_chunk(urls: Vec<String>, report: Report) -> Vec<Found> {
     let dir = std::env::temp_dir();
     let list_path = dir.join(format!("yt2mp-scan-{}.txt", uuid::Uuid::new_v4()));
 
-    tokio::fs::write(&list_path, urls.join("\n"))
-        .await
-        .map_err(|_| "Couldn't start the deep scan.".to_string())?;
+    if tokio::fs::write(&list_path, urls.iter().map(|u| crate::platform::door(u)).collect::<Vec<_>>().join("\n")).await.is_err() {
+        return Vec::new();
+    }
 
     // Tab-separated because titles routinely contain every other separator
     // worth choosing. NA is yt-dlp's own placeholder for a field a site did
@@ -853,21 +1223,16 @@ async fn probe_chunk(urls: Vec<String>) -> Result<Vec<Found>, String> {
     // around its worst case.
     const DEEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
-    // Partial, not plain: --ignore-errors makes yt-dlp exit non-zero whenever
-    // any input failed, and in a batch harvested from a page most inputs are
-    // meant to fail. Treating that exit code as fatal discarded every result
-    // of a scan that had in fact worked.
-    let result =
-        ytdlp::run_ytdlp_partial(args, crate::platform::Platform::Other, DEEP_TIMEOUT).await;
-
+    let mut out = Vec::new();
+    ytdlp::run_ytdlp_lines(args, crate::platform::Platform::Other, DEEP_TIMEOUT, |line| {
+        if let Some(found) = parse_printed(line) {
+            report(&found);
+            out.push(found);
+        }
+    })
+    .await;
     let _ = tokio::fs::remove_file(&list_path).await;
-
-    // A batch where every URL failed still reaches here as an error, and that
-    // is an ordinary outcome: it means the page had no media links on it. An
-    // empty list is the honest answer to that, not a failure.
-    let stdout = result.unwrap_or_default();
-
-    Ok(stdout.lines().filter_map(parse_printed).collect())
+    out
 }
 
 /// One `--print` line into a result. Returns None for anything malformed
@@ -953,9 +1318,16 @@ pub fn merge(quick: Vec<Found>, deep: Vec<Found>) -> Vec<Found> {
     let mut out = Vec::new();
 
     for item in quick.into_iter().chain(deep) {
-        // Compare on a normalised URL so the same video linked twice with and
-        // without a trailing slash does not become two rows.
-        let key = item.url.trim_end_matches('/').to_string();
+        // The same video linked with www, a share tag, a start time or a slash
+        // at the end is one row. The interface folds the passes together the
+        // same way (links.ts, `sameVideo`).
+        let bare = item.url.split('#').next().unwrap_or_default();
+        let key = bare
+            .split_once('?')
+            .map_or(bare, |(path, query)| if query.starts_with("utm_") || query.starts_with("si=") { path } else { bare })
+            .replacen("://www.", "://", 1)
+            .trim_end_matches('/')
+            .to_string();
         if seen.insert(key) {
             out.push(item);
         }
@@ -1062,6 +1434,62 @@ mod tests {
             m.into(),
         ]);
         assert_eq!(got, vec![m.to_string(), "https://other.example/clip.mp4".to_string()]);
+    }
+
+    #[test]
+    fn cuts_of_one_video_are_one_row() {
+        let got = |list: &[&str]| one_each(list.iter().map(|u| u.to_string()).collect());
+        let steam = "https://v.example/1091500/512/7ddc/1792676918/";
+        assert_eq!(
+            got(&[&format!("{steam}dash_av1.mpd?t=1"), &format!("{steam}dash_h264.mpd?t=1"), &format!("{steam}hls_264_master.m3u8?t=1")]),
+            [format!("{steam}hls_264_master.m3u8?t=1")]
+        );
+        assert_eq!(
+            got(&["https://t.example/v/Promo-V15-Mobile.mp4", "https://t.example/v/Promo-V15-Desktop.mp4", "https://t.example/v/Card-Desktop.mp4"]),
+            ["https://t.example/v/Promo-V15-Desktop.mp4", "https://t.example/v/Card-Desktop.mp4"]
+        );
+        assert_eq!(
+            got(&["https://i.example/vi1586278169/hls-preview-7f88.m3u8", "https://i.example/vi1586278169/hls-161-master.m3u8", "https://i.example/vi1586278169/143-260-161.mp4"]),
+            ["https://i.example/vi1586278169/hls-161-master.m3u8"]
+        );
+        // Numbered lessons in one folder are different videos.
+        assert_eq!(got(&["https://c.example/hls/lesson-1.m3u8", "https://c.example/hls/lesson-2.m3u8", "https://c.example/hls/a.mp3", "https://c.example/hls/a.mp4"]).len(), 4);
+    }
+
+    #[test]
+    fn follow_us_links_are_not_videos() {
+        for u in ["https://www.tiktok.com/@mixkit.co", "https://www.youtube.com/@dwturkce/", "https://www.youtube.com/channel/UC1", "https://x.com/ntv?s=20"] {
+            assert!(is_profile(u), "{u}");
+        }
+        for u in ["https://www.tiktok.com/@a/video/7", "https://www.youtube.com/watch?v=1", "https://www.instagram.com/reel/abc/", "https://vimeo.com/76979871", "https://a.com/@b", "https://x.com/"] {
+            assert!(!is_profile(u), "{u}");
+        }
+    }
+
+    #[test]
+    fn adverts_are_left_out() {
+        assert!(is_ad("https://s8t.teads.tv/creative-1/x.mp4"));
+        assert!(is_ad("https://vod.example.net/ciner-reklam/2026/a.mp4"));
+        assert!(!is_ad("https://vod.example.net/uploads/roads/a.mp4"));
+    }
+
+    #[test]
+    fn a_news_page_gives_its_one_video_with_name_picture_and_length() {
+        let html = "<title>Site</title><script type=\"application/ld+json\">{\"@graph\":[{\"@type\":\"VideoObject\",\"name\":\"Kaza \nanı\",\"thumbnailUrl\":[\"https://n.example/a.jpg\"],\"duration\":\"PT1M5S\",\"contentUrl\":\"https://n.example/v/77.mp4\"}]}</script>";
+        let got = main_video(html, "https://n.example/p").unwrap();
+        assert_eq!((got.title.as_str(), got.duration, got.thumbnail.as_str()), ("Kaza  anı", 65.0, "https://n.example/a.jpg"));
+        assert_eq!(got.url, "https://n.example/v/77.mp4");
+        assert!(main_video("<title>No video</title>", "").is_none());
+        // The page named as its own file: the stream in its script is it.
+        let html = html.replace("v/77.mp4", "p") + r#"<script>x("https://p.example/smil:6b32_smil.smil/playlist.m3u8?st=I_\u0026e=17")</script>"#;
+        let got = main_video(&html, "https://n.example/p/").unwrap();
+        assert_eq!((got.url.as_str(), got.duration), ("https://p.example/smil:6b32_smil.smil/playlist.m3u8?st=I_&e=17", 65.0));
+    }
+
+    #[test]
+    fn only_a_sites_own_video_pages_are_followed() {
+        let links: Vec<String> = ["https://www.n.example/video", "https://www.n.example/a/video-binanin-devrilme-ani-1757655", "https://other.test/video/123456", "https://www.n.example/iletisim-ve-kunye-sayfasi"].map(String::from).into();
+        assert_eq!(same_site_videos(&links, "https://www.n.example/video/"), [links[1].clone()]);
     }
 
     #[test]
@@ -1205,7 +1633,7 @@ mod tests {
             thumbnail: String::new(),
         };
         let two = Found {
-            url: "https://youtu.be/x/".into(),
+            url: "https://www.youtu.be/x/?si=share#top".into(),
             title: "Linked".into(),
             how: Origin::Linked,
             thumbnail: String::new(),
@@ -1216,6 +1644,15 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].how, Origin::Embedded);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn links_are_dealt_out_evenly() {
+    let urls: Vec<String> = (0..5).map(|n| n.to_string()).collect();
+    assert_eq!(deal(&urls, 2), [vec!["0", "2", "4"], vec!["1", "3"]]);
+    assert_eq!(deal(&urls[..1], 6), [vec!["0"]]);
+    assert!(deal(&[], 6).is_empty());
 }
 
 /// Exercised by `cargo test -- --ignored --nocapture`, not in the normal run:
@@ -1229,11 +1666,16 @@ mod live {
     #[tokio::test]
     #[ignore = "hits the network"]
     async fn a_page_of_videos_yields_its_videos() {
-        let found = deep("https://www.youtube.com/@RickAstleyYT/videos")
+        let t = std::time::Instant::now();
+        let first = std::sync::Arc::new(std::sync::OnceLock::new());
+        let seen = first.clone();
+        let found = deep("https://www.youtube.com/@RickAstleyYT/videos", std::sync::Arc::new(move |_| {
+            let _ = seen.set(t.elapsed());
+        }))
             .await
             .expect("the scan should not error");
 
-        println!("found {} item(s)", found.len());
+        println!("first after {:?}, {} item(s) after {:?}", first.get(), found.len(), t.elapsed());
         for f in found.iter().take(10) {
             println!("  {} [{}s] {}", f.title, f.duration, f.url);
         }
@@ -1247,7 +1689,7 @@ mod live {
     #[tokio::test]
     #[ignore = "hits the network"]
     async fn a_page_with_no_media_says_so_rather_than_failing() {
-        let found = deep("https://example.com/").await.expect("not an error");
+        let found = deep("https://example.com/", std::sync::Arc::new(|_| {})).await.expect("not an error");
         println!("example.com yielded {} item(s)", found.len());
         assert!(found.is_empty());
     }

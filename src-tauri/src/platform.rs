@@ -59,12 +59,52 @@ impl Platform {
     pub fn is_matched(&self) -> bool {
         matches!(self, Platform::Spotify | Platform::Deezer)
     }
+}
 
-    /// Sites that commonly gate content behind a login. Used to turn yt-dlp's
-    /// raw extractor errors into something a user can act on.
-    pub fn may_require_login(&self) -> bool {
-        matches!(self, Platform::Instagram | Platform::TikTok | Platform::Twitter)
+const PLAYER: &str = "https://player.vimeo.com/video/";
+/// How yt-dlp carries a referer inside an address: {"referer":"https://vimeo.com/"}.
+const FROM_VIMEO: &str = "#__youtubedl_smuggle=%7B%22referer%22%3A%22https%3A%2F%2Fvimeo.com%2F%22%7D";
+
+/// The address yt-dlp is given for `url`. Vimeo's own pages ask yt-dlp for a
+/// login since 2026, the player it lends to other sites does not.
+pub fn door(url: &str) -> String {
+    let Some(path) = url
+        .split_once("://")
+        .map(|(_, rest)| rest.trim_start_matches("www."))
+        .and_then(|rest| rest.strip_prefix("vimeo.com/"))
+    else {
+        return url.to_string();
+    };
+    let (path, query) = path.split_once(['?', '#']).unwrap_or((path, ""));
+    let mut parts = path.trim_end_matches('/').split('/');
+    let id = parts.next().unwrap_or_default();
+    // Channels, showcases and the like have a word there and stay as they are.
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return url.to_string();
     }
+    // An unlisted video needs the key from its link: vimeo.com/123/abc.
+    let key = parts.next().or_else(|| query.split('&').find_map(|p| p.strip_prefix("h=")));
+    let key = key.map(|k| format!("?h={k}")).unwrap_or_default();
+    format!("{PLAYER}{id}{key}{FROM_VIMEO}")
+}
+
+/// The other way round, for whatever yt-dlp printed.
+pub fn front(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(end) = rest.find(FROM_VIMEO) {
+        let (piece, after) = rest.split_at(end);
+        match piece.rfind(PLAYER) {
+            Some(at) => {
+                out.push_str(&piece[..at]);
+                out.push_str("https://vimeo.com/");
+                out.push_str(&piece[at + PLAYER.len()..]);
+            }
+            None => out.push_str(piece),
+        }
+        rest = &after[FROM_VIMEO.len()..];
+    }
+    out + rest
 }
 
 /// Extracts the host from a URL without pulling in a URL-parsing crate: the
@@ -163,6 +203,17 @@ pub fn is_collection(url: &str, platform: Platform) -> bool {
 
 /// Copy protection. Find looks for the "(DRM)" in it.
 pub const LOCKED: &str = "This video is protected by the site (DRM), so it can't be downloaded.";
+
+/// The screens know these by their words, see src/lib/problem.ts.
+pub const GONE: &str = "That post doesn't exist any more, or the link is wrong.";
+pub const INSTAGRAM_BLOCKED: &str =
+    "Instagram is blocking downloads right now. It's not your account, and signing in again won't help.";
+
+pub const ONLY_PHOTOS: &str = "That post only has photos, there's no video to save.";
+
+pub fn needs_login(platform: Platform) -> String {
+    format!("{} needs you to be logged in for this post.", platform.label())
+}
 
 /// Turns yt-dlp's extractor errors into something a user can act on.
 ///
@@ -265,8 +316,7 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
             || lower.contains("unable to extract data")
             || lower.contains("video info extraction failed"))
     {
-        return "Instagram is blocking downloads right now. It's not your account, and signing in again won't help."
-            .into();
+        return INSTAGRAM_BLOCKED.into();
     }
 
     if lower.contains("login required")
@@ -274,15 +324,15 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
         || lower.contains("empty media response")
         || lower.contains("rate-limit reached")
         || lower.contains("sign in")
+        || lower.contains("log in")
+        || lower.contains("logged into")
+        || lower.contains("logged-in")
+        || lower.contains("use --cookies")
+        || lower.contains("http error 401")
+        || lower.contains("requires authentication")
+        || lower.contains("registered users")
     {
-        return if platform.may_require_login() {
-            format!(
-                "{} needs you to be logged in for this post. Private accounts, stories and age-restricted posts can't be downloaded.",
-                platform.label()
-            )
-        } else {
-            format!("{} wouldn't serve this without a login.", platform.label())
-        };
+        return needs_login(platform);
     }
 
     if lower.contains("video unavailable")
@@ -290,7 +340,7 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
         || lower.contains("not found")
         || lower.contains("404")
     {
-        return "That post doesn't exist any more, or the link is wrong.".into();
+        return GONE.into();
     }
 
     // MP3 asked of a silent clip, common on Instagram.
@@ -301,7 +351,7 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
     // A photo or photo-carousel post. yt-dlp only saves video, and there is
     // nothing to convert to MP3 either.
     if lower.contains("there is no video in this post") {
-        return "That post only has photos, there's no video to save.".into();
+        return ONLY_PHOTOS.into();
     }
 
     if lower.contains("no video could be found") || lower.contains("no media found") {
@@ -385,6 +435,25 @@ pub fn explain_error(raw: &str, platform: Platform) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vimeo_goes_in_through_the_player_and_comes_back_out() {
+        for (url, back) in [
+            ("https://vimeo.com/76979871", "https://vimeo.com/76979871"),
+            ("https://www.vimeo.com/76979871/", "https://vimeo.com/76979871"),
+            ("https://vimeo.com/76979871/ab12cd", "https://vimeo.com/76979871?h=ab12cd"),
+            ("https://vimeo.com/76979871?h=ab12cd&share=copy", "https://vimeo.com/76979871?h=ab12cd"),
+        ] {
+            let inside = door(url);
+            assert!(inside.starts_with("https://player.vimeo.com/video/76979871"), "{inside}");
+            assert_eq!(front(&inside), back);
+        }
+        for same in ["https://vimeo.com/channels/staffpicks", "https://vimeo.com/", "https://youtu.be/1"] {
+            assert_eq!(door(same), same);
+        }
+        let two = format!("a {} b {} c", door("https://vimeo.com/1"), door("https://vimeo.com/2"));
+        assert_eq!(front(&two), "a https://vimeo.com/1 b https://vimeo.com/2 c");
+    }
 
     #[test]
     fn deezer_links_are_deezer() {
@@ -581,17 +650,6 @@ mod tests {
         assert!(!Platform::Twitter.supports_embed());
         assert!(!Platform::Twitch.supports_embed());
         assert!(!Platform::Other.supports_embed());
-    }
-
-    /// Drives the tailored "you need to be logged in" message. Twitch and
-    /// YouTube serve public content without a session, so they are excluded.
-    #[test]
-    fn login_prone_sites_are_flagged() {
-        assert!(Platform::Instagram.may_require_login());
-        assert!(Platform::TikTok.may_require_login());
-        assert!(Platform::Twitter.may_require_login());
-        assert!(!Platform::YouTube.may_require_login());
-        assert!(!Platform::Twitch.may_require_login());
     }
 
     #[test]

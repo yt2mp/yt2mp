@@ -8,17 +8,15 @@
 Бесплатное приложение для компьютера: скачивает с YouTube, Spotify, Deezer, TikTok, Instagram, X и Twitch,
 конвертирует в 34 формата, и в нём есть встроенный браузер. Без аккаунта, без сервера, без рекламы.
 
-[![версия](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![stars](https://img.shields.io/github/stars/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/stargazers)
-[![лицензия](https://img.shields.io/badge/лицензия-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
+[![версия](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=2b2830)](https://github.com/yt2mp/yt2mp/releases/latest)
+[![лицензия](https://img.shields.io/badge/лицензия-GPL--3.0-2b2830?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
-![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)
 
 [English](README.md) | [Türkçe](README.tr.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | **Русский**
 
 [Сайт](https://yt2mp.albis.dev) | [Скачать](https://github.com/yt2mp/yt2mp/releases/latest) | [Сообщить об ошибке](https://github.com/yt2mp/yt2mp/issues)
 
-<img src=".github/assets/app-youtube.webp" alt="yt2mp получает видео с YouTube, показаны варианты MP3 и качества видео" width="720">
+<img src=".github/assets/app-video.webp" alt="yt2mp получает видео с YouTube, показаны варианты MP3 и качества видео" width="100%">
 
 </div>
 
@@ -28,7 +26,7 @@
 |---|---|
 | Windows | `yt2mp_x.y.z_x64-setup.exe` (для одного пользователя, обновляется сам) или `yt2mp_x.y.z_x64_en-US.msi` (для всего компьютера) |
 | Linux | `yt2mp_x.y.z_amd64.AppImage` |
-| Android | `yt2mp_x.y.z_android.apk`, номер версии тот же, что у приложения для компьютера |
+| Android | [`yt2mp_0.8.3_android.apk`](https://github.com/yt2mp/yt2mp/releases/tag/v0.8.3) |
 
 Всё лежит в **[последнем релизе](https://github.com/yt2mp/yt2mp/releases/latest)**.
 
@@ -48,10 +46,20 @@
 - **Встроенный браузер.** Вкладки внутри приложения и кнопка «Скачать», которая передаёт
   текущую страницу загрузчику (Windows).
 - **История.** Всё, что вы скачали, можно скачать снова в один клик.
+- **И ещё.** Субтитры и обложки отдельно, все картинки со страницы, QR-код из любой ссылки.
 
-<p align="center">
-  <img src=".github/assets/app-convert.webp" alt="Вкладка конвертера: файлы и форматы, в которые их можно преобразовать" width="720">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/app-list.webp" alt="Списки: выберите песни и скачайте все сразу"><br><sub>Списки: выберите песни и скачайте все сразу</sub></td>
+    <td width="50%"><img src=".github/assets/app-post.webp" alt="Публикации: все фото и видео за один раз"><br><sub>Публикации: все фото и видео за один раз</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/app-ai.webp" alt="ИИ: опишите, и он найдёт видео"><br><sub>ИИ: опишите, и он найдёт видео</sub></td>
+    <td><img src=".github/assets/app-convert.webp" alt="Конвертер: 34 формата, на вашем компьютере"><br><sub>Конвертер: 34 формата, на вашем компьютере</sub></td>
+  </tr>
+</table>
+
+<sub>Снимки сделаны с примерами списков и публикаций. Фильм: [Spring](https://studio.blender.org/films/spring/) © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 ## Другие репозитории
 

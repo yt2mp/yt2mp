@@ -8,17 +8,15 @@
 Una aplicación de escritorio gratuita que descarga de YouTube, Spotify, Deezer, TikTok, Instagram, X y Twitch,
 convierte a 34 formatos y trae un navegador integrado. Sin cuenta, sin servidor, sin anuncios.
 
-[![versión](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![stars](https://img.shields.io/github/stars/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/stargazers)
-[![licencia](https://img.shields.io/badge/licencia-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
+[![versión](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=2b2830)](https://github.com/yt2mp/yt2mp/releases/latest)
+[![licencia](https://img.shields.io/badge/licencia-GPL--3.0-2b2830?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
-![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)
 
 [English](README.md) | [Türkçe](README.tr.md) | **Español** | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
 [Sitio web](https://yt2mp.albis.dev) | [Descargar](https://github.com/yt2mp/yt2mp/releases/latest) | [Informar de un error](https://github.com/yt2mp/yt2mp/issues)
 
-<img src=".github/assets/app-youtube.webp" alt="yt2mp obteniendo un vídeo de YouTube, con las opciones de MP3 y calidad de vídeo" width="720">
+<img src=".github/assets/app-video.webp" alt="yt2mp obteniendo un vídeo de YouTube, con las opciones de MP3 y calidad de vídeo" width="100%">
 
 </div>
 
@@ -28,7 +26,7 @@ convierte a 34 formatos y trae un navegador integrado. Sin cuenta, sin servidor,
 |---|---|
 | Windows | `yt2mp_x.y.z_x64-setup.exe` (por usuario, se actualiza solo) o `yt2mp_x.y.z_x64_en-US.msi` (para todo el equipo) |
 | Linux | `yt2mp_x.y.z_amd64.AppImage` |
-| Android | `yt2mp_x.y.z_android.apk`, con el mismo número de versión que la app de escritorio |
+| Android | [`yt2mp_0.8.3_android.apk`](https://github.com/yt2mp/yt2mp/releases/tag/v0.8.3) |
 
 Todo está en la **[última versión](https://github.com/yt2mp/yt2mp/releases/latest)**.
 
@@ -50,10 +48,20 @@ Todo está en la **[última versión](https://github.com/yt2mp/yt2mp/releases/la
 - **Navegador integrado.** Pestañas dentro de la app, con un botón Descargar que pasa la
   página actual al descargador (Windows).
 - **Historial.** Todo lo que descargaste, a un clic de volver a bajarlo.
+- **Y además.** Subtítulos y portadas por separado, todas las imágenes de una página, un código QR de cualquier enlace.
 
-<p align="center">
-  <img src=".github/assets/app-convert.webp" alt="La pestaña del conversor con archivos y los formatos a los que pueden convertirse" width="720">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/app-list.webp" alt="Listas: elige las canciones y llévatelas todas"><br><sub>Listas: elige las canciones y llévatelas todas</sub></td>
+    <td width="50%"><img src=".github/assets/app-post.webp" alt="Publicaciones: todas las fotos y vídeos de una vez"><br><sub>Publicaciones: todas las fotos y vídeos de una vez</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/app-ai.webp" alt="IA: descríbelo y encuentra el vídeo"><br><sub>IA: descríbelo y encuentra el vídeo</sub></td>
+    <td><img src=".github/assets/app-convert.webp" alt="Convertir: 34 formatos, en tu ordenador"><br><sub>Convertir: 34 formatos, en tu ordenador</sub></td>
+  </tr>
+</table>
+
+<sub>Imágenes hechas con listas y publicaciones de ejemplo. Película: [Spring](https://studio.blender.org/films/spring/) © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 ## Otros repositorios
 

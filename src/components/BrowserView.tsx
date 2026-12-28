@@ -1,3 +1,4 @@
+import { getLang, t } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   clearVisits,
@@ -34,6 +35,8 @@ import {
   XLogo,
   YouTubeLogo,
 } from "@/components/BrandLogos";
+import PageVideos from "@/screens/PageVideos";
+import LoginBar from "@/screens/LoginBar";
 import AppLogo from "@/components/AppLogo";
 import { GlobeIcon } from "@/components/BrowserStrip";
 import { loadPrefs, usePrefs, type IconStyle } from "@/lib/prefs";
@@ -61,6 +64,9 @@ interface Props {
 /// suggestions list needs the space.
 export default function BrowserView({ tab, onDownload }: Props) {
   const pageRef = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState<{ id: string; n: number } | null>(null);
+  // Another tab, or another page in this one: the list was about the old one.
+  useEffect(() => setSide(null), [tab.id, tab.url]);
   const [draft, setDraft] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -119,7 +125,7 @@ export default function BrowserView({ tab, onDownload }: Props) {
 
   const target = tab.url ? downloadTarget(tab.url) : null;
   const TargetLogo = target?.sure ? LOGOS[target.tab] : undefined;
-  const targetLabel = target ? (TABS.find((t) => t.id === target.tab)?.label ?? "Link") : "";
+  const targetLabel = target ? (t(TABS.find((x) => x.id === target.tab)?.label ?? "Link")) : "";
   const secure = tab.url.startsWith("https://");
   useBrowser();
   const iconStyle = usePrefs().iconStyle;
@@ -130,24 +136,24 @@ export default function BrowserView({ tab, onDownload }: Props) {
   return (
     <div className="browser">
       <div className="browser-bar">
-        <ToolButton glyph="back" style={iconStyle} label="Back (Alt+Left)" disabled={!tab.canBack} onClick={() => go(tab.id, "back")}>
+        <ToolButton glyph="back" style={iconStyle} label={`${t("Back")} (Alt+←)`} disabled={!tab.canBack} onClick={() => go(tab.id, "back")}>
           <path d="M15 18l-6-6 6-6" />
         </ToolButton>
         <ToolButton
           glyph="forward"
           style={iconStyle}
-          label="Forward (Alt+Right)"
+          label={`${t("Forward")} (Alt+→)`}
           disabled={!tab.canForward}
           onClick={() => go(tab.id, "forward")}
         >
           <path d="M9 18l6-6-6-6" />
         </ToolButton>
         {tab.loading && tab.live ? (
-          <ToolButton glyph="stop" style={iconStyle} label="Stop" onClick={() => go(tab.id, "stop")}>
+          <ToolButton glyph="stop" style={iconStyle} label={t("Stop")} onClick={() => go(tab.id, "stop")}>
             <path d="M6 6l12 12M18 6L6 18" />
           </ToolButton>
         ) : (
-          <ToolButton glyph="reload" style={iconStyle} label="Reload (F5)" disabled={!tab.live} onClick={() => go(tab.id, "reload")}>
+          <ToolButton glyph="reload" style={iconStyle} label={`${t("Reload")} (F5)`} disabled={!tab.live} onClick={() => go(tab.id, "reload")}>
             <path d="M20 12a8 8 0 1 1-2.34-5.66" />
             <path d="M20 4v5h-5" />
           </ToolButton>
@@ -167,10 +173,10 @@ export default function BrowserView({ tab, onDownload }: Props) {
             ref={inputRef}
             className="omnibox-input"
             value={draft ?? (tab.url ? shownAddress(tab.url) : "")}
-            placeholder={`Search ${engineName()} or type an address`}
+            placeholder={t("Search {engine} or type an address", { engine: engineName() })}
             spellCheck={false}
             autoComplete="off"
-            aria-label="Address and search bar"
+            aria-label={t("Address and search bar")}
             onFocus={(e) => {
               if (draft === null) setDraft(tab.url);
               // Selecting on the next frame: selecting during focus loses
@@ -205,9 +211,9 @@ export default function BrowserView({ tab, onDownload }: Props) {
             <button
               type="button"
               className={`omnibox-star${starred ? " omnibox-star-on" : ""}`}
-              aria-label={starred ? "Remove from the start page" : "Add to the start page"}
+              aria-label={starred ? t("Remove from the start page") : t("Add to the start page")}
               aria-pressed={starred}
-              title={starred ? "Remove from the start page" : "Add to the start page"}
+              title={starred ? t("Remove from the start page") : t("Add to the start page")}
               // Before the field's blur, which would otherwise swallow the click.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => togglePin(tab.url)}
@@ -231,12 +237,17 @@ export default function BrowserView({ tab, onDownload }: Props) {
           disabled={!target}
           title={
             !target
-              ? "Open a page to download from it"
+              ? t("Open a page to download from it")
               : target.sure
-                ? `Download this with yt2mp (${targetLabel})`
-                : `Try this page in yt2mp's ${targetLabel} tab`
+                ? `${t("Download this with yt2mp")} (${targetLabel})`
+                : t("Look for videos on this page")
           }
-          onClick={() => target && onDownload({ ...target, pageTab: tab.id })}
+          onClick={() => {
+            if (!target) return;
+            // A page no source knows is searched right here, next to it.
+            if (target.tab === "other" && tab.live) setSide((s) => (s ? null : { id: tab.id, n: Date.now() }));
+            else onDownload({ ...target, pageTab: tab.id });
+          }}
         >
           <span className="browser-dl-icon" aria-hidden="true">
             {TargetLogo ? (
@@ -247,10 +258,12 @@ export default function BrowserView({ tab, onDownload }: Props) {
               <DownloadIcon />
             )}
           </span>
-          Download
+          {t("Download")}
         </button>
       </div>
 
+      <LoginBar tab={tab.id} />
+      <div className="browser-row">
       <div className="browser-page" ref={pageRef}>
         {typing ? (
           <Suggestions
@@ -263,10 +276,12 @@ export default function BrowserView({ tab, onDownload }: Props) {
           <NewTab onGo={(value) => navigate(tab.id, value)} />
         ) : !tab.live && tab.error ? (
           <div className="browser-fail">
-            <p className="browser-fail-title">This page couldn't be opened</p>
-            <p className="browser-fail-body">{tab.error}</p>
+            <p className="browser-fail-title">{t("This page couldn't be opened")}</p>
+            <p className="browser-fail-body">{t(tab.error)}</p>
           </div>
         ) : null}
+      </div>
+      {side ? <PageVideos key={side.n} live={side} onClose={() => setSide(null)} /> : null}
       </div>
     </div>
   );
@@ -416,10 +431,10 @@ function NewTab({ onGo }: { onGo: (value: string) => void }) {
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={`Search ${engineName()} or type an address`}
+          placeholder={t("Search {engine} or type an address", { engine: engineName() })}
           spellCheck={false}
           autoComplete="off"
-          aria-label={`Search ${engineName()} or type an address`}
+          aria-label={t("Search {engine} or type an address", { engine: engineName() })}
         />
       </form>
 
@@ -444,13 +459,13 @@ function NewTab({ onGo }: { onGo: (value: string) => void }) {
       </div>
 
       <p className="ntp-hint">
-        On a video, song or post, press Download and yt2mp takes it from there.
+        {t("On a video, song or post, press Download and yt2mp takes it from there.")}
       </p>
 
       {recent.length ? (
         <section className="ntp-recent">
           <div className="ntp-recent-head">
-            <h2>Recent</h2>
+            <h2>{t("Recent")}</h2>
             <button
               type="button"
               className="ntp-clear"
@@ -459,7 +474,7 @@ function NewTab({ onGo }: { onGo: (value: string) => void }) {
                 refresh((n) => n + 1);
               }}
             >
-              Clear history
+              {t("Clear history")}
             </button>
           </div>
           <ul>
@@ -504,8 +519,8 @@ function RecentRow({
       <button
         type="button"
         className="ntp-row-remove"
-        aria-label="Remove from history"
-        title="Remove from history"
+        aria-label={t("Remove from history")}
+        title={t("Remove from history")}
         onClick={onRemove}
       >
         <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">
@@ -525,11 +540,12 @@ function SiteMark({ url }: { url: string }) {
 
 function ago(at: number): string {
   const s = Math.max(0, (Date.now() - at) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
+  const say = new Intl.RelativeTimeFormat(getLang(), { numeric: "auto", style: "short" });
+  if (s < 60) return say.format(0, "second");
+  if (s < 3600) return say.format(-Math.floor(s / 60), "minute");
+  if (s < 86_400) return say.format(-Math.floor(s / 3600), "hour");
   const d = Math.floor(s / 86_400);
-  return d === 1 ? "yesterday" : d < 30 ? `${d}d ago` : new Date(at).toLocaleDateString();
+  return d < 30 ? say.format(-d, "day") : new Date(at).toLocaleDateString(getLang());
 }
 
 function ToolButton({

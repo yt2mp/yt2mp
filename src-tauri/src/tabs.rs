@@ -478,7 +478,12 @@ pub async fn tab_scan<R: Runtime>(
             lock(&id, PLAYER.into());
         }
         page.locked_urls = LOCKED.lock().unwrap().get(&id).cloned().unwrap_or_default();
-        let (found, locked) = crate::scan::from_live(page, probe.unwrap_or(true)).await;
+        let probe = probe.unwrap_or(true);
+        let robot = page.is_robot_check();
+        let (found, locked) = crate::scan::from_live(page, probe).await;
+        if robot && probe && found.is_empty() {
+            return Err(crate::scan::ROBOT.into());
+        }
         if locked {
             lock(&id, PLAYER.into());
         }
@@ -518,6 +523,23 @@ pub async fn page_access<R: Runtime>(
     crate::ytdlp::PageAccess {
         referer: referer(page, media),
         cookies: cookies.into_iter().collect::<String>(),
+    }
+}
+
+/// Signs out of a site by dropping the cookies it would be sent.
+pub async fn forget_cookies<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let main = app.get_webview("main").ok_or("The window is gone.")?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        win::forget_cookies(&main, url.to_string(), tx);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rx).await;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, url);
+        Err("The built-in browser is Windows-only for now.".into())
     }
 }
 
@@ -609,7 +631,18 @@ pub async fn tab_images<R: Runtime>(
 /// since lesson players usually live in one.
 #[cfg(windows)]
 const CAPTURE_JS: &str = r#"(() => {
-  const media = new Set(), frames = new Set(), html = [];
+  const media = new Set(), frames = new Set(), html = [], about = [];
+  // The heading a person would read above or under this player.
+  const nameOf = v => {
+    const own = v.getAttribute('aria-label') || v.title;
+    if (own) return own;
+    for (let e = v.parentElement, i = 0; e && i < 5; e = e.parentElement, i++) {
+      const h = e.querySelectorAll('h1,h2,h3,h4,figcaption');
+      if (h.length > 2) break;
+      if (h[0] && h[0].textContent.trim()) return h[0].textContent.trim().replace(/\s+/g, ' ').slice(0, 160);
+    }
+    return '';
+  };
   let locked = false;
   const add = (set, x) => { try { if (x && !/^(blob|data|javascript|about):/.test(x)) set.add(new URL(x, location.href).href); } catch (e) {} };
   const deep = (root, sel, out = []) => {
@@ -619,6 +652,12 @@ const CAPTURE_JS: &str = r#"(() => {
   };
   const grab = (doc, win) => {
     deep(doc, 'video,audio,source').forEach(e => { add(media, e.currentSrc); add(media, e.src); locked ||= !!e.mediaKeys; });
+    deep(doc, 'video').forEach(v => {
+      const title = nameOf(v), duration = isFinite(v.duration) ? v.duration : 0;
+      const urls = new Set();
+      [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map(s => s.src)].forEach(u => add(urls, u));
+      urls.forEach(url => about.push({ url, title, thumbnail: v.poster || '', duration }));
+    });
     deep(doc, 'iframe,embed,object').forEach(f => add(frames, f.src || f.data));
     doc.querySelectorAll('meta[property^="og:video"],meta[name^="twitter:player"],meta[property^="twitter:player"],[itemprop="embedUrl"],[itemprop="contentUrl"]')
       .forEach(m => add(frames, m.content || m.href || m.src));
@@ -627,7 +666,7 @@ const CAPTURE_JS: &str = r#"(() => {
   };
   grab(document, window);
   document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) grab(f.contentDocument, f.contentWindow); } catch (e) {} });
-  return { page: location.href, title: document.title, media: [...media], frames: [...frames], locked, html: html.join('\n').slice(0, 8000000) };
+  return { page: location.href, title: document.title, media: [...media], frames: [...frames], about, locked, html: html.join('\n').slice(0, 8000000) };
 })()"#;
 
 /// Runs once in Find's out-of-sight tab: plays every media element (muted)
@@ -795,6 +834,36 @@ mod win {
                     }
                 }
                 let _ = tx.send(lines);
+                Ok(())
+            }));
+            let _ = jar.GetCookies(&windows::core::HSTRING::from(url), &done);
+        });
+    }
+
+    pub fn forget_cookies<R: Runtime>(
+        webview: &Webview<R>,
+        url: String,
+        tx: tokio::sync::oneshot::Sender<()>,
+    ) {
+        let _ = webview.with_webview(move |platform| unsafe {
+            let Ok(jar) = platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|c| c.cast::<ICoreWebView2_2>())
+                .and_then(|c| c.CookieManager())
+            else {
+                return;
+            };
+            let held = jar.clone();
+            let done = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+                if let Some(list) = list {
+                    let mut count = 0;
+                    list.Count(&mut count)?;
+                    for i in 0..count {
+                        held.DeleteCookie(&list.GetValueAtIndex(i)?)?;
+                    }
+                }
+                let _ = tx.send(());
                 Ok(())
             }));
             let _ = jar.GetCookies(&windows::core::HSTRING::from(url), &done);

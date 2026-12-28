@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { formatBytes, revealFile, startDownload, stopDownload } from "@/lib/api";
-import Thumb from "@/components/Thumb";
+import { formatSpeed, revealFile, startDownload, stopDownload } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { Ico, Two } from "@/screens/kit";
 import { clearFinished, forget, useJobs, type Job } from "@/lib/queue";
 
 /// The title bar's Downloads button: every download from every tab, the one
@@ -35,9 +36,9 @@ export default function DownloadsButton({ onOpen }: { onOpen: () => void }) {
       <button
         type="button"
         className={`chrome-btn dlq-btn${open ? " chrome-btn-on" : ""}`}
-        aria-label={live ? `Downloads, ${live} going` : "Downloads"}
+        aria-label={live ? `${t("Downloads")}, ${live}` : t("Downloads")}
         aria-expanded={open}
-        title="Downloads"
+        title={t("Downloads")}
         onClick={() => {
           onOpen();
           setOpen((v) => !v);
@@ -55,16 +56,16 @@ export default function DownloadsButton({ onOpen }: { onOpen: () => void }) {
       </button>
 
       {open ? (
-        <div className="dlq-panel" role="dialog" aria-label="Downloads">
-          <div className="dlq-head">
-            <span className="dlq-title">Downloads</span>
+        <div className="p dlp" role="dialog" aria-label={t("Downloads")}>
+          <header>
+            <h2>{t("Downloads")}</h2>
             {jobs.length > live ? (
-              <button type="button" className="dlq-clear" onClick={clearFinished}>
-                Clear finished
+              <button type="button" className="nw t2" onClick={clearFinished}>
+                {t("Clear finished")}
               </button>
             ) : null}
-          </div>
-          <ul className="dlq-list">
+          </header>
+          <ul className="sc">
             {[...jobs].reverse().map((j) => (
               <JobRow key={j.id} job={j} />
             ))}
@@ -77,61 +78,50 @@ export default function DownloadsButton({ onOpen }: { onOpen: () => void }) {
 
 function JobRow({ job }: { job: Job }) {
   const { state, progress } = job;
+  const live = state === "running" || state === "waiting";
   return (
-    <li className={`dlq-row dlq-${state}`}>
-      <Thumb src={job.record?.thumbnail} />
-      <div className="dlq-row-main">
-        <span className="dlq-name" title={job.title}>
+    <li className="dr">
+      <Two src={job.record?.thumbnail} grab={{ live, percent: state === "running" ? progress.percent : 0 }} />
+      <div className="gr">
+        <b className="el" title={job.title}>
           {job.title}
-        </span>
-        <span className="dlq-meta">
-          {job.format.toUpperCase()} · {line(job)}
-        </span>
-        {state === "running" ? (
-          <span className="dlq-bar">
-            <span style={{ width: `${Math.max(2, progress.percent)}%` }} />
-          </span>
-        ) : null}
+        </b>
+        <small className={state === "failed" ? "bad" : ""} title={job.error ?? undefined}>
+          {state === "failed" ? t(job.error ?? "That download failed.") : [kind(job), line(job)].filter(Boolean).join(" · ")}
+        </small>
       </div>
-      {state === "running" || state === "waiting" ? (
-        <button type="button" className="dlq-act" onClick={() => void stopDownload(job.id)}>
-          {state === "waiting" ? "Remove" : "Stop"}
+      {live ? (
+        <button type="button" className="ic" aria-label={`${t(state === "waiting" ? "Remove" : "Stop")}: ${job.title}`} onClick={() => void stopDownload(job.id)}>
+          <Ico n="stop" />
         </button>
       ) : state === "done" && job.filePath ? (
-        <button type="button" className="dlq-act" onClick={() => void revealFile(job.filePath!)}>
-          Show
+        <button type="button" className="nw t2" onClick={() => void revealFile(job.filePath!).catch(() => {})}>
+          {t("Show")}
         </button>
       ) : (
         <button
           type="button"
-          className="dlq-act"
+          className="nw"
           onClick={() => {
             const { state: _s, progress: _p, filePath: _f, error: _e, ...args } = job;
             forget(job.id);
             startDownload({ ...args, id: crypto.randomUUID() }).catch(() => {});
           }}
         >
-          Try again
+          {t("Try again")}
         </button>
       )}
     </li>
   );
 }
 
+const kind = (j: Job) => (j.format === "photo" ? t("Photo") : `${j.format.toUpperCase()}${j.quality ? ` ${j.lines ?? j.quality}${j.format === "mp3" ? "" : "p"}` : ""}`);
+
 function line(job: Job): string {
-  switch (job.state) {
-    case "waiting":
-      return "Waiting in line";
-    case "done":
-      return "Saved";
-    case "stopped":
-      return "Stopped";
-    case "failed":
-      return job.error ?? "Failed";
-    default: {
-      const t = job.progress.transfer;
-      const pct = `${Math.round(job.progress.percent)}%`;
-      return t ? `${pct} · ${formatBytes(t.downloaded)}` : `${pct} · ${job.progress.stage}`;
-    }
-  }
+  if (job.state === "waiting") return t("waiting in line");
+  if (job.state === "done") return t("saved");
+  if (job.state === "stopped") return t("stopped");
+  const { percent, stage, transfer } = job.progress;
+  if (percent <= 0) return t(stage || "Starting");
+  return [`${Math.floor(percent)}%`, transfer?.speed ? formatSpeed(transfer.speed) : ""].filter(Boolean).join(" · ");
 }

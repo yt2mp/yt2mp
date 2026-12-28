@@ -6,11 +6,13 @@
 // strip sits in the title bar, the toolbar and page in the body, and both
 // need the same state without it being threaded through App.
 
+import { t } from "@/lib/i18n";
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { platform } from "@tauri-apps/plugin-os";
+import { bareSite } from "./links";
 import { loadPrefs, type SearchEngine } from "./prefs";
 
 /// The built-in browser runs on WebView2's child webviews, which are
@@ -295,12 +297,16 @@ const ENGINES: Record<SearchEngine, string> = {
   google: "https://www.google.com/search?q=",
   duckduckgo: "https://duckduckgo.com/?q=",
   bing: "https://www.bing.com/search?q=",
+  brave: "https://search.brave.com/search?q=",
+  perplexity: "https://www.perplexity.ai/search?q=",
 };
 
 const ENGINE_NAMES: Record<SearchEngine, string> = {
   google: "Google",
   duckduckgo: "DuckDuckGo",
   bing: "Bing",
+  brave: "Brave",
+  perplexity: "Perplexity",
 };
 
 /// The name of the engine chosen in Settings, for the words around the bar.
@@ -324,8 +330,7 @@ export function toAddress(input: string): string | null {
   if (/^(https?|file|about):/i.test(text)) return text;
   if (/\s/.test(text)) return searchUrl(text);
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/.*)?$/i.test(text)) return `http://${text}`;
-  // A dot followed by a plausible top-level domain, before any path.
-  if (/^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(text)) return `https://${text}`;
+  if (bareSite(text)) return `https://${text}`;
   return searchUrl(text);
 }
 
@@ -337,7 +342,8 @@ export function searchQuery(url: string): string | null {
     const google = /(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/search";
     const duck = u.hostname === "duckduckgo.com" && u.pathname === "/";
     const bing = /(^|\.)bing\.com$/.test(u.hostname) && u.pathname === "/search";
-    if (!google && !duck && !bing) return null;
+    const others = /^(search\.brave\.com|(www\.)?perplexity\.ai)$/.test(u.hostname) && u.pathname.startsWith("/search");
+    if (!google && !duck && !bing && !others) return null;
     return u.searchParams.get("q");
   } catch {
     return null;
@@ -361,7 +367,7 @@ export function hostOf(url: string): string {
 }
 
 export function tabLabel(tab: Tab): string {
-  if (!tab.url) return "New tab";
+  if (!tab.url) return t("New tab");
   return tab.title || shownAddress(tab.url);
 }
 

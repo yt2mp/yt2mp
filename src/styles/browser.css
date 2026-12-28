@@ -64,7 +64,8 @@
   transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
 }
 
-.omnibox:hover:not(.omnibox-on) {
+/* The star is a button of its own: pointing at it is not pointing at the bar. */
+.omnibox:hover:not(.omnibox-on, :has(.omnibox-star:hover)) {
   background: var(--surface-3);
 }
 

@@ -3,6 +3,25 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 1.0.0 (2026-12-29)
+
+- A new look from top to bottom. Every site has its own screen in its own colour, qualities say
+  what they are good for, and a picture turns from grey to colour while its file comes in.
+  The window opens filling the screen.
+- yt2mp speaks ten languages: English, Turkish, German, French, Russian, Spanish, Portuguese,
+  Chinese, Korean and Japanese.
+- Find looks in more places: the page itself, the site's own video pages and what the page
+  plays when it is opened. Ads, copies and dead links are left out. When a site wants to check
+  that you are human, yt2mp says so and offers to open the page.
+- AI search works out what you mean first, searches YouTube, then picks the best answer. Two
+  other likely videos are listed under it.
+- Instagram posts and stories show every picture and video, to save one, some or all.
+- Sign in to a site inside yt2mp when a link needs it. The window closes when you are done.
+- Convert has a QR code page: any link or text becomes a code, made on your computer.
+- The address bar can search with Brave and Perplexity too, and the icons come in a CachyOS
+  colour.
+- "Sign in" in the settings changes to "Signed in" right after signing in.
+
 ## 0.9.6 (2026-12-27)
 
 - Deezer has its own tab. Songs, albums and playlists are matched on YouTube Music, the way

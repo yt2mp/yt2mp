@@ -153,10 +153,14 @@ fn player_client_args() -> Vec<String> {
 /// Goes after `platform_args`, because yt-dlp keeps the last of these. When it
 /// is refused the full list above is asked instead. A yt-dlp too old to know
 /// the name uses its own defaults.
+///
+/// `skip=hls` leaves out a second listing of the same streams: up to 2.7 s on
+/// Shorts, 0.3-0.4 s elsewhere (measured 2026-12-28), same heights and codecs.
+/// Something live only comes that way, and falls to the full list.
 pub fn fast_client_args(platform: crate::platform::Platform) -> Vec<String> {
     match platform {
         crate::platform::Platform::YouTube => {
-            vec!["--extractor-args".into(), "youtube:player_client=visionos".into()]
+            vec!["--extractor-args".into(), "youtube:player_client=visionos;skip=hls".into()]
         }
         _ => Vec::new(),
     }
@@ -184,6 +188,8 @@ pub fn ffmpeg_location_args() -> Vec<String> {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct QualityOption {
     pub height: u32,
+    /// The short side, the number people call it by: a tall 720x1280 is 720p.
+    pub lines: u32,
     /// Estimated bytes for the final merged file. `None` when yt-dlp reported
     /// no size for the streams involved (live streams, some DASH manifests).
     #[serde(rename = "estimatedBytes")]
@@ -347,6 +353,9 @@ pub struct PlaylistEntry {
     pub uploader: String,
     #[serde(default)]
     pub thumbnail: String,
+    /// A picture: `url` is the file itself, and it has no MP3 or MP4.
+    #[serde(default)]
+    pub photo: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -392,7 +401,8 @@ fn platform_args(platform: crate::platform::Platform) -> Vec<String> {
     // Cookies are only sent to sites that actually gate media behind a login.
     // YouTube, X and Twitch work fine logged out, and handing a site session
     // cookies it never needed widens what the app exposes for no benefit.
-    if needs_login(platform) {
+    // A sign-in made in the app itself (`login_args`) takes its place.
+    if needs_login(platform) && crate::logins::jar(platform).is_none() {
         if let Some(browser) = crate::settings::cookie_browser() {
             args.push("--cookies-from-browser".into());
             args.push(browser);
@@ -400,6 +410,16 @@ fn platform_args(platform: crate::platform::Platform) -> Vec<String> {
     }
 
     args
+}
+
+/// The built-in browser's sign-in for `platform`, when `url` calls for it.
+/// The cookie file goes away with the returned value.
+fn login_args(platform: crate::platform::Platform, url: &str) -> PageArgs {
+    let wanted = needs_login(platform) || crate::logins::is_gated(url);
+    PageArgs::prepare(&PageAccess {
+        referer: None,
+        cookies: wanted.then(|| crate::logins::jar(platform)).flatten().unwrap_or_default(),
+    })
 }
 
 /// Sites that refuse most media unless the request carries a login.
@@ -554,25 +574,42 @@ pub async fn run_ytdlp_within(
     platform: crate::platform::Platform,
     deadline: std::time::Duration,
 ) -> Result<String, String> {
-    run_to_end(args, platform, deadline).await?.into_result(platform, false)
+    run_to_end(args, platform, deadline).await?.into_result(platform)
 }
 
-/// `run_ytdlp_within`, but a non-zero exit is not by itself a failure.
+/// Runs yt-dlp and hands over each line it prints, as it prints it.
 ///
-/// Only for callers passing `--ignore-errors` over a batch of URLs. yt-dlp
-/// exits non-zero when *any* input failed, and a batch assembled from a page's
-/// links is expected to be mostly failures — that is what filtering it means.
-/// It still prints every success to stdout, so treating the exit code as fatal
-/// throws away the entire result of a scan that worked.
-///
-/// The error is still returned when nothing at all came back, so a genuinely
-/// broken run does not masquerade as an empty page.
-pub async fn run_ytdlp_partial(
+/// For a batch where most inputs are meant to fail: the exit code says
+/// nothing, and what was printed before the deadline still counts.
+pub async fn run_ytdlp_lines(
     args: Vec<String>,
     platform: crate::platform::Platform,
     deadline: std::time::Duration,
-) -> Result<String, String> {
-    run_to_end(args, platform, deadline).await?.into_result(platform, true)
+    mut on_line: impl FnMut(&str),
+) {
+    use tokio::io::AsyncBufReadExt;
+    let mut cmd = base_command(ytdlp_path());
+    cmd.args(js_runtime_args());
+    cmd.args(platform_args(platform));
+    let login = login_args(platform, args.last().map_or("", String::as_str));
+    cmd.args(&login.args);
+    if let Some((url, rest)) = args.split_last() {
+        cmd.args(rest).arg(crate::platform::door(url));
+    }
+    // Nobody reads the complaints, and a full pipe would stall the run.
+    cmd.stderr(std::process::Stdio::null());
+
+    let Ok(mut child) = cmd.spawn() else { return };
+    let Some(stdout) = child.stdout.take() else { return };
+    let mut out = tokio::io::BufReader::new(stdout);
+    let _ = tokio::time::timeout(deadline, async {
+        let mut line = Vec::new();
+        while out.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+            on_line(&crate::platform::front(String::from_utf8_lossy(&line).trim_end()));
+            line.clear();
+        }
+    })
+    .await;
 }
 
 /// What a finished yt-dlp run left behind, before anyone has decided whether
@@ -594,9 +631,8 @@ impl Finished {
     fn into_result(
         self,
         platform: crate::platform::Platform,
-        keep_partial: bool,
     ) -> Result<String, String> {
-        if self.ok || (keep_partial && !self.stdout.trim().is_empty()) {
+        if self.ok {
             return Ok(self.stdout);
         }
         let stderr = self.stderr.trim();
@@ -616,7 +652,11 @@ async fn run_to_end(
     let mut cmd = base_command(ytdlp_path());
     cmd.args(js_runtime_args());
     cmd.args(platform_args(platform));
-    cmd.args(&args);
+    let login = login_args(platform, args.last().map_or("", String::as_str));
+    cmd.args(&login.args);
+    if let Some((url, rest)) = args.split_last() {
+        cmd.args(rest).arg(crate::platform::door(url));
+    }
 
     let child = cmd.spawn().map_err(|e| {
         format!("Could not start yt-dlp ({e}). The bundled binary may be missing.")
@@ -630,7 +670,7 @@ async fn run_to_end(
     Ok(Finished {
         ok: output.status.success(),
         status: output.status.to_string(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stdout: crate::platform::front(&String::from_utf8_lossy(&output.stdout)),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
 }
@@ -684,13 +724,15 @@ fn best_audio_size(formats: &[serde_json::Value]) -> Option<u64> {
         .max()
 }
 
-/// Largest m4a stream: the audio half a merged MP4 really takes, since the
-/// selector asks for `bestaudio[ext=m4a]`. The overall largest (opus) is
+/// Largest stereo m4a stream: the audio half a merged MP4 really takes, since
+/// the selector asks for `bestaudio[ext=m4a][audio_channels<=?2]` (a surround
+/// track, there on some videos only, is 30 MB on a 20 MB video). The overall largest (opus) is
 /// bigger and would overstate every video row.
 fn best_m4a_size(formats: &[serde_json::Value]) -> Option<u64> {
     formats
         .iter()
         .filter(|f| is_audio_stream(f) && !is_video_stream(f))
+        .filter(|f| f.get("audio_channels").and_then(|n| n.as_u64()).unwrap_or(2) <= 2)
         .filter(|f| f.get("ext").and_then(|e| e.as_str()) == Some("m4a"))
         .filter_map(format_size)
         .max()
@@ -785,8 +827,16 @@ fn build_qualities(formats: &[serde_json::Value]) -> Vec<QualityOption> {
                 _ => None,
             };
 
+            let width = formats
+                .iter()
+                .filter(|f| is_video_stream(f))
+                .filter(at_height)
+                .filter_map(|f| f.get("width").and_then(|w| w.as_u64()))
+                .max();
+
             QualityOption {
                 height,
+                lines: width.map_or(height, |w| height.min(w as u32)),
                 estimated_bytes: h264.or(av1).or(any),
                 h264_bytes: h264,
                 av1_bytes: av1,
@@ -896,8 +946,9 @@ async fn extract(
     target: &str,
     platform: crate::platform::Platform,
 ) -> Result<serde_json::Value, String> {
+    let refused = |e: &str| e == crate::platform::needs_login(platform);
     let fast = fast_client_args(platform);
-    if !fast.is_empty() {
+    if !fast.is_empty() && !crate::logins::is_gated(target) {
         match ask(fast, target, platform).await {
             Ok(value) if has_video(&value) => return Ok(value),
             // No connection: asking again would only double the wait. A robot
@@ -908,7 +959,14 @@ async fn extract(
             _ => {}
         }
     }
-    ask(Vec::new(), target, platform).await
+    match ask(Vec::new(), target, platform).await {
+        // Refused to a stranger: once more as the user, if they signed in.
+        Err(e) if refused(&e) && !needs_login(platform) && crate::logins::jar(platform).is_some() => {
+            crate::logins::gate(target);
+            ask(Vec::new(), target, platform).await
+        }
+        other => other,
+    }
 }
 
 async fn ask(
@@ -1097,6 +1155,7 @@ fn entry_of(e: &serde_json::Value) -> PlaylistEntry {
         url,
         duration: e.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0),
         thumbnail: best_thumbnail(e),
+        photo: false,
         uploader: e
             .get("uploader")
             .or_else(|| e.get("channel"))
@@ -1104,18 +1163,6 @@ fn entry_of(e: &serde_json::Value) -> PlaylistEntry {
             .unwrap_or("")
             .to_string(),
     }
-}
-
-/// Resolves a free-text search to a real video the same way typing into
-/// YouTube's search bar would — no API key, no link required.
-pub async fn search_video_info(query: &str) -> Result<VideoInfo, String> {
-    // Search is YouTube-only: ytsearch: is the one search pseudo-URL that
-    // matters here, so a search result is always a YouTube video.
-    let value = extract(&format!("ytsearch1:{query}"), crate::platform::Platform::YouTube).await?;
-    let first = first_item(&value);
-    remember(first);
-
-    Ok(parse_video_info(first, crate::platform::Platform::YouTube))
 }
 
 /// YouTube only offers a single pre-muxed (video+audio combined) stream up to
@@ -1134,8 +1181,8 @@ pub fn build_video_format_selector(quality: Option<u32>) -> String {
         .unwrap_or_default();
 
     format!(
-        "bestvideo{cap}[ext=mp4]+bestaudio[ext=m4a]/\
-         bestvideo{cap}+bestaudio[ext=m4a]/\
+        "bestvideo{cap}[ext=mp4]+bestaudio[ext=m4a][audio_channels<=?2]/\
+         bestvideo{cap}+bestaudio[ext=m4a][audio_channels<=?2]/\
          bestvideo{cap}+bestaudio/\
          best{cap}/\
          best"
@@ -1184,7 +1231,7 @@ fn codec_selector(quality: Option<u32>, codec: Codec) -> String {
     let chain = build_video_format_selector(quality);
     let height = quality.map(|h| format!("[height={h}]")).unwrap_or_default();
     format!(
-        "bestvideo{height}{}[protocol=https]+bestaudio[ext=m4a]/{chain}",
+        "bestvideo{height}{}[protocol=https]+bestaudio[ext=m4a][audio_channels<=?2]/{chain}",
         codec.filter()
     )
 }
@@ -1282,7 +1329,7 @@ fn parse_template_line(line: &str) -> Option<StreamProgress> {
 /// Quality only drops at the last rung, and all of these re-encode to the same
 /// 192 kbps MP3, so the audible cost of falling through is near zero.
 const AUDIO_FALLBACKS: [&str; 3] = [
-    "bestaudio[ext=m4a]/bestaudio/best",
+    "bestaudio[ext=m4a][audio_channels<=?2]/bestaudio/best",
     "bestaudio[ext=webm]/bestaudio",
     "worstaudio/worst",
 ];
@@ -1533,7 +1580,7 @@ where
         // Opus would only lose quality, and MP3 already covers that. Asked for
         // again when refused: YouTube turns down a stream now and then and
         // hands it over on the next request.
-        "m4a" => vec!["bestaudio[ext=m4a]".into(); 3],
+        "m4a" => vec!["bestaudio[ext=m4a][audio_channels<=?2]/bestaudio[ext=m4a]".into(); 3],
         "opus" => vec!["bestaudio[acodec=opus]".into(); 3],
         _ => video_format_fallbacks(quality, codec),
     };
@@ -1549,7 +1596,7 @@ where
     // What Fetch already found out, so yt-dlp need not ask again.
     let mut fetched: Option<InfoFile> = None;
     // Still on YouTube's fast client; the full list takes over once refused.
-    let mut fast = platform == crate::platform::Platform::YouTube;
+    let mut fast = platform == crate::platform::Platform::YouTube && !crate::logins::is_gated(url);
     let mut may_repeat = true;
     if fast {
         if crate::cache_node::is_broken() {
@@ -1766,6 +1813,8 @@ where
     if fast {
         cmd.args(fast_client_args(platform));
     }
+    let login = login_args(platform, url);
+    cmd.args(&login.args);
     cmd.args(first_only(platform));
     cmd.args(page_args);
 
@@ -1822,7 +1871,7 @@ where
     match info_json {
         // Already extracted (see `InfoFile`).
         Some(path) => cmd.arg("--load-info-json").arg(path),
-        None => cmd.arg(url),
+        None => cmd.arg(crate::platform::door(url)),
     };
 
     let mut child = cmd
@@ -2266,26 +2315,11 @@ mod tests {
         }
     }
 
-    /// The bug this guards: a scan of a page found 52 videos, and every one of
-    /// them was thrown away. --ignore-errors makes yt-dlp exit non-zero if any
-    /// input failed, which in a batch harvested from a page is always, and the
-    /// non-zero path discarded stdout before anyone could read it.
     #[test]
-    fn a_partly_successful_batch_keeps_what_worked() {
-        let run = failed_run("https://x/1\tTitle\n", "ERROR: [generic] x: Unsupported URL");
-        assert_eq!(
-            run.into_result(crate::platform::Platform::Other, true),
-            Ok("https://x/1\tTitle\n".to_string())
-        );
-    }
-
-    /// A real error must not be mistaken for partial output, or a broken run
-    /// would read to the user as "that page had nothing on it".
-    #[test]
-    fn a_genuine_error_is_not_mistaken_for_partial_output() {
+    fn a_failed_run_says_why() {
         let run = failed_run("  \n", "ERROR: Could not resolve host: example.com");
         let err = run
-            .into_result(crate::platform::Platform::Other, true)
+            .into_result(crate::platform::Platform::Other)
             .unwrap_err();
         assert!(err.contains("internet"), "{err}");
     }
@@ -2300,7 +2334,7 @@ mod tests {
             "ERROR: [Instagram] DdkM7sTAE9R: There is no video in this post",
         );
         let err = run
-            .into_result(crate::platform::Platform::Instagram, false)
+            .into_result(crate::platform::Platform::Instagram)
             .unwrap_err();
         assert!(!err.contains("null"), "{err}");
         assert!(!err.contains('\0'), "{err:?}");
@@ -2402,7 +2436,7 @@ mod tests {
     #[test]
     fn video_selector_falls_back_past_mp4_only() {
         let sel = build_video_format_selector(Some(2160));
-        assert!(sel.starts_with("bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]"));
+        assert!(sel.starts_with("bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a][audio_channels<=?2]"));
         assert!(sel.contains("bestvideo[height<=2160]+bestaudio/"));
         assert!(sel.contains("best[height<=2160]"));
     }
@@ -2424,14 +2458,14 @@ mod tests {
     #[test]
     fn codec_selector_pins_the_height_and_keeps_the_chain() {
         let h264 = codec_selector(Some(1440), Codec::H264);
-        assert!(h264.starts_with("bestvideo[height=1440][vcodec^=avc1][protocol=https]+bestaudio[ext=m4a]/"));
+        assert!(h264.starts_with("bestvideo[height=1440][vcodec^=avc1][protocol=https]+bestaudio[ext=m4a][audio_channels<=?2]/"));
         assert!(h264.ends_with(&build_video_format_selector(Some(1440))));
         let av1 = codec_selector(Some(1080), Codec::Av1);
         assert!(av1.starts_with("bestvideo[height=1080][vcodec^=av01]"));
         // No height asked for (playlists, "Best"): the codec alone, still
         // ahead of the chain, so those downloads play everywhere too.
         let any = codec_selector(None, Codec::H264);
-        assert!(any.starts_with("bestvideo[vcodec^=avc1][protocol=https]+bestaudio[ext=m4a]/"));
+        assert!(any.starts_with("bestvideo[vcodec^=avc1][protocol=https]+bestaudio[ext=m4a][audio_channels<=?2]/"));
         assert!(any.ends_with(&build_video_format_selector(None)));
         assert!(!any.contains("height"));
     }
@@ -2442,6 +2476,21 @@ mod tests {
         assert_eq!(Codec::parse(Some("h264")), Codec::H264);
         assert_eq!(Codec::parse(None), Codec::H264);
         assert_eq!(Codec::parse(Some("anything")), Codec::H264);
+    }
+
+    #[test]
+    fn a_tall_video_is_named_by_its_short_side_and_sized_in_stereo() {
+        let formats = vec![
+            serde_json::json!({"format_id": "1", "vcodec": "avc1", "acodec": "none", "ext": "mp4",
+                "width": 720, "height": 1280, "filesize": 1_000}),
+            serde_json::json!({"format_id": "2", "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a",
+                "audio_channels": 2, "filesize": 80}),
+            serde_json::json!({"format_id": "3", "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a",
+                "audio_channels": 6, "filesize": 900}),
+        ];
+        let q = &build_qualities(&formats)[0];
+        assert_eq!((q.height, q.lines), (1280, 720));
+        assert_eq!(q.h264_bytes, Some(1_080));
     }
 
     /// One height in three codecs, as YouTube serves it. Each codec is sized

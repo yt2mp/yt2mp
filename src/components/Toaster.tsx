@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { dismissToast, useToasts, type Toast, type Tone } from "@/lib/toast";
 
@@ -107,7 +108,7 @@ function ToastCard({ toast }: { toast: Toast }) {
           </div>
         ) : null}
       </div>
-      <button type="button" className="toast-close" aria-label="Dismiss" onClick={close}>
+      <button type="button" className="toast-close" aria-label={t("Dismiss")} onClick={close}>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
           <path
             d="M6 6l12 12M18 6L6 18"

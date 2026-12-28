@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { t } from "@/lib/i18n";
+import { Btn } from "@/screens/settings/parts";
 import { ensureTools, onToolsProgress, type ToolsStatus } from "@/lib/api";
 
 /// Recovery screen for a broken install.
@@ -20,11 +22,9 @@ export default function FirstRun({
   const [percent, setPercent] = useState(0);
   const [stage, setStage] = useState("Starting");
   const [error, setError] = useState<string | null>(null);
-  const [running, setRunning] = useState(true);
 
   async function start() {
     setError(null);
-    setRunning(true);
     setPercent(0);
     setStage("Starting");
     try {
@@ -32,7 +32,6 @@ export default function FirstRun({
       onReady(status);
     } catch (err) {
       setError(typeof err === "string" ? err : "The download did not finish.");
-      setRunning(false);
     }
   }
 
@@ -49,44 +48,34 @@ export default function FirstRun({
   }, []);
 
   return (
-    <div className="firstrun">
-      <div className="firstrun-card">
-        <h2 className="firstrun-title">Repairing yt2mp</h2>
-        <p className="firstrun-text">
-          ffmpeg and yt-dlp are missing, usually because an antivirus
-          removed them. Downloading them again (about 120&nbsp;MB).
-        </p>
-
-        {error ? (
-          <>
-            <p className="firstrun-error">{error}</p>
-            <p className="firstrun-text firstrun-dim">
-              Anything already downloaded is kept.
-            </p>
-            <button type="button" className="settings-primary" onClick={start}>
-              Try again
-            </button>
-          </>
-        ) : (
-          <>
-            <div className="firstrun-track">
-              <div
-                className="firstrun-fill"
-                style={{ width: `${Math.max(percent, 2)}%` }}
-              />
-            </div>
-            <p className="firstrun-status">
-              <span className="num">{Math.floor(percent)}%</span>
-              <span className="firstrun-stage">{stage}</span>
-            </p>
-          </>
-        )}
-
-        {running && !error ? (
-          <p className="firstrun-text firstrun-dim">
-            If this keeps happening, add yt2mp to your antivirus exclusions.
-          </p>
-        ) : null}
+    <div className="pane">
+      <div className="p trb">
+        <div>
+          <h1>{t("Fixing yt2mp")}</h1>
+          <p className="t2">{t("Some parts are missing, usually because an antivirus removed them. Getting them back, about 120 MB.")}</p>
+          {error ? (
+            <>
+              <p className="bad" role="alert">
+                {t(error)}
+              </p>
+              <div className="acts">
+                <Btn main onClick={start}>
+                  {t("Try again")}
+                </Btn>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mt">
+                <i style={{ width: `${Math.max(percent, 2)}%` }} />
+              </div>
+              <p className="t3" role="status">
+                {Math.floor(percent)}% · {t(stage)}
+              </p>
+            </>
+          )}
+          <p className="t3">{t("If this keeps happening, tell your antivirus to leave yt2mp alone.")}</p>
+        </div>
       </div>
     </div>
   );

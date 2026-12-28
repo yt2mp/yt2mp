@@ -3,6 +3,7 @@
 /// when the screen that started it is gone (another tab, a new fetch), and the
 /// title bar's Downloads list can still show and stop it.
 
+import { t } from "@/lib/i18n";
 import { useSyncExternalStore } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { DownloadProgress, StartDownloadArgs } from "@/lib/api";
@@ -52,7 +53,16 @@ function changed(next: Job[]) {
   for (const l of listeners) l();
 }
 
+/// Set before the window starts over: what is stopped for that is unfinished,
+/// not stopped, so the list on disk is left as it stands.
+let frozen = false;
+export function freeze(): Job[] {
+  frozen = true;
+  return jobs.filter((j) => j.state === "running");
+}
+
 function save() {
+  if (frozen) return;
   const live = jobs
     .filter((j) => j.state === "waiting" || j.state === "running")
     .map(({ state: _s, progress: _p, filePath: _f, error: _e, ...args }) => args);
@@ -83,7 +93,7 @@ listen<{ id: string } & DownloadProgress>("download:progress", ({ payload }) => 
 }).catch(() => {});
 
 function pump() {
-  while (running < AT_ONCE) {
+  while (!frozen && running < AT_ONCE) {
     const next = jobs.find((j) => j.state === "waiting" && starts.has(j.id));
     if (!next) break;
     const go = starts.get(next.id)!;
@@ -91,6 +101,20 @@ function pump() {
     running++;
     go();
   }
+}
+
+/// The download already in line for the same file, if there is one. Another
+/// quality of the same video is another file.
+export function inLine(want: Pick<Job, "url" | "format" | "quality" | "codec">): Job | undefined {
+  const same = <T>(a: T | undefined, b: T | undefined) => (a ?? b) === (b ?? a);
+  return jobs.find(
+    (j) =>
+      (j.state === "waiting" || j.state === "running") &&
+      j.url === want.url &&
+      j.format === want.format &&
+      same(j.quality, want.quality) &&
+      same(j.codec, want.codec)
+  );
 }
 
 /// Runs `start` when the download's turn comes. Until then the screen that
@@ -101,7 +125,7 @@ export function runQueued(
 ): Promise<string> {
   // The same song twice in a row is a double click or a run started again
   // after leaving its screen, never a wish for "name (2).mp3".
-  if (jobs.some((j) => j.url === job.url && j.format === job.format && (j.state === "waiting" || j.state === "running"))) {
+  if (inLine(job)) {
     return Promise.reject("Already downloading");
   }
   changed([
@@ -204,13 +228,13 @@ async function tellWhenAway() {
     n.sendNotification({
       title:
         saved.length === 1 && failed.length === 0
-          ? "Download finished"
-          : `${saved.length} ${saved.length === 1 ? "download" : "downloads"} finished`,
+          ? t("Download finished")
+          : t(saved.length === 1 ? "1 download finished" : "{n} downloads finished", { n: saved.length }),
       body:
         saved.length === 1 && failed.length === 0
           ? saved[0].title
           : failed.length > 0
-            ? `${failed.length} didn't download. Open yt2mp to see why.`
+            ? t("{n} didn't download. Open yt2mp to see why.", { n: failed.length })
             : saved.map((j) => j.title).slice(0, 3).join(", "),
     });
   } catch {
@@ -222,6 +246,8 @@ function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
+
+export const getJobs = () => jobs;
 
 export function useJobs(): Job[] {
   return useSyncExternalStore(subscribe, () => jobs);

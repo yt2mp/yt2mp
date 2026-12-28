@@ -2,6 +2,7 @@
 /// a failure with a way to try again. Shared by the launch check and the
 /// button in Settings, so both look and behave the same.
 
+import { t } from "@/lib/i18n";
 import { install, newest, openReleasePage, skipVersion, type Available } from "@/lib/updater";
 import { dismissToast, reason, toast } from "@/lib/toast";
 
@@ -16,15 +17,15 @@ export function offerUpdate(update: Available, isBusy: () => boolean) {
     id: CARD,
     tone: "info",
     sticky: true,
-    title: "Update available",
+    title: t("Update available"),
     body: update.canInstall
-      ? `Version ${update.version}. yt2mp restarts to install it.`
-      : `Version ${update.version} is on GitHub.`,
+      ? t("Version {v}. yt2mp restarts to install it.", { v: update.version })
+      : t("Version {v} is on GitHub.", { v: update.version }),
     actions: [
       update.canInstall
-        ? { label: "Update now", primary: true, onClick: () => void installUpdate(update, isBusy) }
+        ? { label: t("Update now"), primary: true, onClick: () => void installUpdate(update, isBusy) }
         : {
-            label: "Open GitHub",
+            label: t("Open GitHub"),
             primary: true,
             onClick: () => {
               openReleasePage();
@@ -32,7 +33,7 @@ export function offerUpdate(update: Available, isBusy: () => boolean) {
             },
           },
       {
-        label: "Skip this version",
+        label: t("Skip this version"),
         onClick: () => {
           skipVersion(update.version);
           dismissToast(CARD);
@@ -59,14 +60,14 @@ export async function installUpdate(
     toast({
       id: "yt2mp-update-wait",
       tone: "warn",
-      title: "Finish your download first",
-      body: "Updating restarts yt2mp, which would stop it.",
+      title: t("Finish your download first"),
+      body: t("Updating restarts yt2mp, which would stop it."),
     });
     return false;
   }
 
   running = true;
-  toast({ id: CARD, tone: "info", title: "Looking for the newest version…", progress: null });
+  toast({ id: CARD, tone: "info", title: t("Looking for the newest version"), progress: null });
   update = await newest(update);
   const show = (progress: number | null) =>
     toast({
@@ -74,9 +75,9 @@ export async function installUpdate(
       tone: "info",
       title:
         progress === null
-          ? `Updating to ${update.version}…`
-          : `Updating to ${update.version}… ${Math.floor(progress)}%`,
-      body: "yt2mp restarts when it's done.",
+          ? t("Updating to {v}", { v: update.version })
+          : `${t("Updating to {v}", { v: update.version })} · ${Math.floor(progress)}%`,
+      body: t("yt2mp restarts when it's done."),
       progress,
     });
 
@@ -90,10 +91,10 @@ export async function installUpdate(
       id: CARD,
       tone: "error",
       sticky: true,
-      title: "The update didn't install",
-      body: reason(err, "Check your connection and try again."),
+      title: t("The update didn't install"),
+      body: t(reason(err, "Check your connection and try again.")),
       actions: [
-        { label: "Try again", primary: true, onClick: () => void installUpdate(update, isBusy) },
+        { label: t("Try again"), primary: true, onClick: () => void installUpdate(update, isBusy) },
       ],
     });
     return false;

@@ -2,19 +2,23 @@
 // bridge *and* its fetch("/api/...") calls — there is no HTTP server in this
 // app, so both collapse into plain command invocations.
 
-import { invoke } from "@tauri-apps/api/core";
+import { getLang, t } from "@/lib/i18n";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { cancelQueued, describe, runQueued, stoppable } from "@/lib/queue";
 import { loadPrefs } from "@/lib/prefs";
 import { addHistory } from "@/lib/history";
 
-export type DownloadFormat = "mp3" | "mp4" | "m4a" | "opus";
+export type DownloadFormat = "mp3" | "mp4" | "m4a" | "opus" | "photo";
 
 /** The picture format inside an MP4: H.264 plays everywhere, AV1 is smaller. */
 export type DownloadCodec = "h264" | "av1";
 
 export interface QualityOption {
+  /** What the download asks for. */
   height: number;
+  /** What people call it: the short side, so a tall 720x1280 is 720p. */
+  lines: number;
   /** Estimated size of the final merged file, or null if yt-dlp reported none.
    *  This is the H.264 figure where there is one: the download's default. */
   estimatedBytes: number | null;
@@ -91,6 +95,8 @@ export interface PlaylistEntry {
   duration: number;
   uploader: string;
   thumbnail: string;
+  /** A picture: saved as it is, with no format to pick. */
+  photo?: boolean;
 }
 
 export interface PlaylistInfo {
@@ -99,9 +105,40 @@ export interface PlaylistInfo {
   entries: PlaylistEntry[];
 }
 
+/** One picture or video of an Instagram post or story. */
+export interface PostItem {
+  video: boolean;
+  url: string;
+  thumb: string;
+  width: number;
+  height: number;
+  duration: number;
+  /** When a story was put up, in seconds; 0 on posts. */
+  taken: number;
+}
+
+export interface Post {
+  id: string;
+  url: string;
+  owner: string;
+  avatar: string;
+  caption: string;
+  story: boolean;
+  items: PostItem[];
+}
+
+/** Another video an AI search may have meant. */
+export interface SearchHit {
+  id: string;
+  title: string;
+  channel: string;
+  duration: number;
+}
+
 export type InfoResult =
-  | { kind: "video"; video: VideoInfo }
-  | { kind: "playlist"; playlist: PlaylistInfo };
+  | { kind: "video"; video: VideoInfo; others?: SearchHit[] }
+  | { kind: "playlist"; playlist: PlaylistInfo }
+  | { kind: "post"; post: Post };
 
 /** Bytes and pace while a download is moving data. */
 export interface Transfer {
@@ -144,6 +181,8 @@ export interface StartDownloadArgs {
   format: DownloadFormat;
   /** The height of an MP4; the kbps of an MP3, the saved choice if left out. */
   quality?: number;
+  /** What a video of that height is called: a tall 720x1280 is 720p. */
+  lines?: number;
   /** MP4 only; left out, it is H.264. */
   codec?: DownloadCodec;
   title: string;
@@ -198,7 +237,7 @@ export async function startDownload(asked: StartDownloadArgs): Promise<string> {
     });
   });
   if (args.record) {
-    addHistory({ ...args.record, title: args.title, format: args.format, quality: args.quality });
+    addHistory({ ...args.record, title: args.title, format: args.format, quality: args.lines ?? args.quality });
   }
   return filePath;
 }
@@ -405,11 +444,11 @@ export function scanPageQuick(url: string): Promise<Found[]> {
 
 /**
  * The deep pass: fetches the page, keeps the media files it names, and asks
- * the extractor which of its links and declared embeds it recognises. Quick
- * results included. Slower: can take a minute on a page full of videos.
+ * the extractor which of its links and declared embeds it recognises. Can
+ * take a minute on a page full of videos, so each one is handed over as found.
  */
-export function scanPageDeep(url: string): Promise<Found[]> {
-  return invoke<Found[]>("scan_page_deep", { url });
+export function scanPageDeep(url: string, onFound: (f: Found) => void): Promise<Found[]> {
+  return invoke<Found[]>("scan_page_deep", { url, onFound: new Channel<Found>(onFound) });
 }
 
 /**
@@ -426,6 +465,9 @@ async function orLocked(id: string, found: Found[]): Promise<Found[]> {
   if (found.length === 0) await invoke("tab_locked", { id });
   return found;
 }
+
+/** How Rust (scan.rs, ROBOT) words a page that is behind a human check. */
+export const ROBOT_CHECK = "This page wants to check that you're human first.";
 
 /**
  * Opens the page in a hidden, muted tab and lets its own scripts start the
@@ -455,7 +497,10 @@ export async function scanRendered(url: string, cancelled: () => boolean): Promi
       if (now.length > 0 && now.length === last) break;
       last = now.length;
     }
-    const all = await invoke<Found[]>("tab_scan", { id, probe: true }).catch(() => [] as Found[]);
+    const all = await invoke<Found[]>("tab_scan", { id, probe: true }).catch((e) => {
+      if (e === ROBOT_CHECK) throw e;
+      return [] as Found[];
+    });
     return await orLocked(id, all);
   } finally {
     invoke("tab_close", { id }).catch(() => {});
@@ -808,7 +853,7 @@ export function formatBytes(bytes: number): string {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(1)} ${units[i]}`;
+  return `${v.toLocaleString(getLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} ${units[i]}`;
 }
 
 /** "4.2 MB/s" */
@@ -818,11 +863,11 @@ export function formatSpeed(bytesPerSecond: number): string {
 
 /** Time left, the way a person would say it: "13s left", "4 min left". */
 export function formatEta(seconds: number): string {
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s left`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min left`;
+  if (seconds < 60) return t("{n}s left", { n: Math.max(1, Math.round(seconds)) });
+  if (seconds < 3600) return t("{n} min left", { n: Math.round(seconds / 60) });
   const h = Math.floor(seconds / 3600);
   const m = Math.round((seconds % 3600) / 60);
-  return m > 0 ? `${h} h ${m} min left` : `${h} h left`;
+  return m > 0 ? t("{h} h {n} min left", { h, n: m }) : t("{n} h left", { n: h });
 }
 
 export function formatDuration(seconds: number): string {
@@ -832,3 +877,14 @@ export function formatDuration(seconds: number): string {
   const pad = (n: number) => n.toString().padStart(2, "0");
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
+
+/** A picture the interface drew itself; `data` is base64. */
+export const saveDrawing = (name: string, ext: "png" | "svg", data: string) => invoke<string>("save_drawing", { name, ext, data });
+
+/** A small picture of a file on this computer, or null. */
+export const fileThumb = (path: string) => invoke<string | null>("file_thumb", { path });
+
+/** The sites someone can sign in to, and whether they are, read from the
+ *  in-app browser's cookies. Empty where there is no in-app browser. */
+export const siteLogins = () => invoke<{ site: Platform; signedIn: boolean }[]>("site_logins");
+export const siteLogout = (site: Platform) => invoke<void>("site_logout", { site });

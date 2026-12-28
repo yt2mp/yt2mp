@@ -26,6 +26,9 @@
   /* The one colour in TikTok's and X's marks that has an official light
      and dark form. Black on light grounds, white on dark. */
   --logo-ink: #000000;
+
+  /* The highlight in CachyOS's own icons, darker on the light theme. */
+  --cachy: #0d8276;
 }
 
 /* ---------- Light ---------- */
@@ -79,6 +82,7 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
 
   --logo-ink: #ffffff;
+  --cachy: #1dc7b5;
 
   /* The app's mark, dark form: cream "2" on near-black. */
   --mark-ground: #141217;

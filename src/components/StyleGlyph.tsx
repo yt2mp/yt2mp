@@ -24,6 +24,7 @@ export default function StyleGlyph({
       width={size}
       height={size}
       aria-hidden="true"
+      style={style === "cachyos" ? { color: "var(--cachy)" } : undefined}
       dangerouslySetInnerHTML={{ __html: icon.b }}
     />
   ) : null;

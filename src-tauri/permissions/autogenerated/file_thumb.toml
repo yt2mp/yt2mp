@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-file-thumb"
+description = "Enables the file_thumb command without any pre-configured scope."
+commands.allow = ["file_thumb"]
+
+[[permission]]
+identifier = "deny-file-thumb"
+description = "Denies the file_thumb command without any pre-configured scope."
+commands.deny = ["file_thumb"]

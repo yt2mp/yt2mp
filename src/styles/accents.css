@@ -45,3 +45,9 @@
 :root[data-theme="dark"] .page-images { --accent: #f472b6; --accent-press: #f9a8d4; }
 :root[data-theme="dark"] .page-history { --accent: #fbbf24; --accent-press: #fcd34d; }
 
+
+/* The site's colour on the download screens: the brand's own, in both
+   themes, since it only fills lines and never carries text. */
+.page-youtube { --c: #ff0033; } .page-spotify { --c: #1ed760; } .page-deezer { --c: #a238ff; } .page-tiktok { --c: #ff004f; }
+.page-instagram { --c: #e1306c; } .page-twitter { --c: var(--logo-ink); } .page-twitch { --c: #9146ff; } .page-other { --c: #3b82f6; }
+.page-ai { --c: #c026d3; } .page-convert { --c: #16a34a; } .page-scan { --c: #0aa5c9; } .page-images { --c: #db2777; } .page-history { --c: #d97706; }

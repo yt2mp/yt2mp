@@ -8,17 +8,15 @@
 YouTube, Spotify, Deezer, TikTok, Instagram, X ve Twitch'ten indiren, 34 formata çeviren ve
 içinde tarayıcısı olan ücretsiz masaüstü uygulaması. Hesap yok, sunucu yok, reklam yok.
 
-[![sürüm](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/releases/latest)
-[![stars](https://img.shields.io/github/stars/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=ff4a1c)](https://github.com/yt2mp/yt2mp/stargazers)
-[![lisans](https://img.shields.io/badge/lisans-GPL--3.0-ff4a1c?style=flat-square&labelColor=15131a)](LICENSE)
+[![sürüm](https://img.shields.io/github/v/release/yt2mp/yt2mp?style=flat-square&labelColor=15131a&color=2b2830)](https://github.com/yt2mp/yt2mp/releases/latest)
+[![lisans](https://img.shields.io/badge/lisans-GPL--3.0-2b2830?style=flat-square&labelColor=15131a)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/yt2mp/yt2mp/ci.yml?style=flat-square&labelColor=15131a&label=CI)](https://github.com/yt2mp/yt2mp/actions/workflows/ci.yml)
-![Windows, Linux, Android](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-15131a?style=flat-square)
 
 [English](README.md) | **Türkçe** | [Español](README.es.md) | [Português](README.pt-BR.md) | [Русский](README.ru.md)
 
 [Web sitesi](https://yt2mp.albis.dev) | [İndir](https://github.com/yt2mp/yt2mp/releases/latest) | [Hata bildir](https://github.com/yt2mp/yt2mp/issues)
 
-<img src=".github/assets/app-youtube.webp" alt="yt2mp bir YouTube videosunu çekiyor, MP3 ve video kalite seçenekleri listeleniyor" width="720">
+<img src=".github/assets/app-video.webp" alt="yt2mp bir YouTube videosunu çekiyor, MP3 ve video kalite seçenekleri listeleniyor" width="100%">
 
 </div>
 
@@ -28,7 +26,7 @@ içinde tarayıcısı olan ücretsiz masaüstü uygulaması. Hesap yok, sunucu y
 |---|---|
 | Windows | `yt2mp_x.y.z_x64-setup.exe` (kullanıcıya özel, kendini günceller) veya `yt2mp_x.y.z_x64_en-US.msi` (tüm bilgisayara) |
 | Linux | `yt2mp_x.y.z_amd64.AppImage` |
-| Android | `yt2mp_x.y.z_android.apk`, masaüstü uygulamasıyla aynı sürüm numarası |
+| Android | [`yt2mp_0.8.3_android.apk`](https://github.com/yt2mp/yt2mp/releases/tag/v0.8.3) |
 
 Hepsi **[son sürümde](https://github.com/yt2mp/yt2mp/releases/latest)**.
 
@@ -48,10 +46,20 @@ Hepsi **[son sürümde](https://github.com/yt2mp/yt2mp/releases/latest)**.
 - **Yerleşik tarayıcı.** Uygulama içinde sekmeler; İndir düğmesi bulunduğun sayfayı
   indiriciye verir (Windows).
 - **Geçmiş.** İndirdiğin her şey, tek tıkla yeniden indirme.
+- **Bir de.** Altyazı ve kapak resmi tek başına, bir sayfadaki bütün resimler, her linkten QR kod.
 
-<p align="center">
-  <img src=".github/assets/app-convert.webp" alt="Çevirici sekmesi, dosyalar ve dönüşebilecekleri formatlar" width="720">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/app-list.webp" alt="Listeler: şarkıları seç, hepsini birden al"><br><sub>Listeler: şarkıları seç, hepsini birden al</sub></td>
+    <td width="50%"><img src=".github/assets/app-post.webp" alt="Gönderiler: bütün resim ve videolar tek seferde"><br><sub>Gönderiler: bütün resim ve videolar tek seferde</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/app-ai.webp" alt="AI: tarif et, videoyu o bulsun"><br><sub>AI: tarif et, videoyu o bulsun</sub></td>
+    <td><img src=".github/assets/app-convert.webp" alt="Çevir: 34 format, kendi bilgisayarında"><br><sub>Çevir: 34 format, kendi bilgisayarında</sub></td>
+  </tr>
+</table>
+
+<sub>Resimler örnek liste ve gönderilerle çekildi. Film: [Spring](https://studio.blender.org/films/spring/) © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
 
 ## Diğer depolar
 

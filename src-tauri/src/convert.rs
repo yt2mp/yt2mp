@@ -1022,6 +1022,24 @@ pub struct SourceInfo {
     pub audio_channels: Option<u8>,
 }
 
+/// A 264-pixel JPEG of the file as a data address. A second in, since many
+/// videos open on black; files shorter than that fall back to the start.
+pub async fn thumb(path: &Path) -> Option<String> {
+    use base64::Engine;
+    for at in ["1", "0"] {
+        let mut cmd = crate::ytdlp::base_command(ffmpeg());
+        cmd.args(["-hide_banner", "-loglevel", "error", "-ss", at, "-i"])
+            .arg(path)
+            .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=264:-2", "-f", "mjpeg", "pipe:1"]);
+        let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output()).await.ok()?.ok()?;
+        if !out.stdout.is_empty() {
+            let data = base64::engine::general_purpose::STANDARD.encode(out.stdout);
+            return Some(format!("data:image/jpeg;base64,{data}"));
+        }
+    }
+    None
+}
+
 /// Reads what ffmpeg thinks of a file.
 ///
 /// ffprobe is a separate binary and this app bundles only ffmpeg, so the probe

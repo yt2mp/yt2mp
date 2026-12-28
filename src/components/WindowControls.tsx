@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -32,7 +33,7 @@ export default function WindowControls() {
       <button
         type="button"
         className="wc-btn"
-        aria-label="Minimize"
+        aria-label={t("Minimize")}
         onClick={() => win.minimize()}
       >
         <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
@@ -43,7 +44,7 @@ export default function WindowControls() {
       <button
         type="button"
         className="wc-btn"
-        aria-label={maximized ? "Restore" : "Maximize"}
+        aria-label={maximized ? t("Restore") : t("Maximize")}
         onClick={() => win.toggleMaximize()}
       >
         {maximized ? (
@@ -73,7 +74,7 @@ export default function WindowControls() {
       <button
         type="button"
         className="wc-btn wc-close"
-        aria-label="Close"
+        aria-label={t("Close")}
         onClick={() => win.close()}
       >
         <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">

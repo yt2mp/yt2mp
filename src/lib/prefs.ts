@@ -5,15 +5,18 @@
 import { useEffect, useState } from "react";
 import type { TabId } from "@/components/SourceRail";
 import type { DownloadCodec } from "@/lib/api";
+import { LANGS, type Lang } from "@/lib/i18n";
 
-export type IconStyle = "brand" | "fluent" | "kde" | "gnome";
+export type IconStyle = "brand" | "fluent" | "kde" | "gnome" | "cachyos";
 
 /** The kbps an MP3 is made at. */
 export type Mp3Kbps = 128 | 192 | 320;
 
-export type SearchEngine = "google" | "duckduckgo" | "bing";
+export type SearchEngine = "google" | "duckduckgo" | "bing" | "brave" | "perplexity";
 
 export interface Prefs {
+  /** The interface's language; empty follows the computer. */
+  language: Lang | "";
   /** The tab the app opens on. */
   startTab: TabId;
   /** Show the video's picture beside each row of the history. */
@@ -54,6 +57,7 @@ export interface Prefs {
 }
 
 const DEFAULTS: Prefs = {
+  language: "",
   startTab: "youtube",
   historyThumbs: true,
   historyKeep: 100,
@@ -117,7 +121,8 @@ export function parsePrefs(text: string): Partial<Prefs> {
     if (v === undefined || typeof v !== typeof def || Array.isArray(v) !== Array.isArray(def)) continue;
     out[key] = v;
   }
-  if (!["brand", "fluent", "kde", "gnome"].includes(out.iconStyle as string)) delete out.iconStyle;
+  if (!["brand", "fluent", "kde", "gnome", "cachyos"].includes(out.iconStyle as string)) delete out.iconStyle;
+  if (!LANGS.some(([code]) => code === out.language)) delete out.language;
   if (Array.isArray(out.railOrder)) out.railOrder = out.railOrder.filter((x) => typeof x === "string");
   if (out.customIcons) {
     out.customIcons = Object.fromEntries(

@@ -1,19 +1,17 @@
+import { setLang, systemLang, t } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   fetchInfo,
   linkBrief,
   onAiLimit,
-  onDownloadProgress,
-  revealFile,
   setTray,
   startDownload,
-  stopDownload,
-  type DownloadCodec,
-  type DownloadFormat,
-  type DownloadProgress,
   type Mode,
   type PlaylistEntry,
+  type InfoResult,
   type PlaylistInfo,
+  type Post,
+  type SearchHit,
   type VideoInfo,
 } from "@/lib/api";
 import {
@@ -23,21 +21,23 @@ import {
   removeHistory,
   type HistoryItem,
 } from "@/lib/history";
-import ResultCard from "@/components/ResultCard";
-import HistoryList from "@/components/HistoryList";
-import PlaylistView from "@/components/PlaylistView";
-import SourceRail, { TABS, type TabId } from "@/components/SourceRail";
+import AiScreen from "@/screens/AiScreen";
+import ConvertScreen, { type ConvertPage } from "@/screens/ConvertScreen";
+import FindScreen from "@/screens/FindScreen";
+import ImagesScreen from "@/screens/ImagesScreen";
+import HistoryScreen from "@/screens/HistoryScreen";
+import { lookUp } from "@/lib/ahead";
+import SettingsScreen, { type SettingsPage } from "@/screens/SettingsScreen";
+import Trouble from "@/screens/Trouble";
+import { startLogin } from "@/lib/login";
+import LinkTab from "@/screens/LinkTab";
+import SourceRail, { type TabId } from "@/components/SourceRail";
 import WindowControls from "@/components/WindowControls";
-import SettingsPanel from "@/components/SettingsPanel";
-import ConvertPanel from "@/components/ConvertPanel";
-import ScanPanel from "@/components/ScanPanel";
-import ImagesPanel from "@/components/ImagesPanel";
 import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
 import { useIconSet } from "@/lib/iconSet";
 import FirstRun from "@/components/FirstRun";
 import AppLogo from "@/components/AppLogo";
-import Toaster, { ToneIcon } from "@/components/Toaster";
-import ErrorNote from "@/components/ErrorNote";
+import Toaster from "@/components/Toaster";
 import BrowserStrip from "@/components/BrowserStrip";
 import BrowserView from "@/components/BrowserView";
 import { toolsStatus, type ToolsStatus } from "@/lib/api";
@@ -72,7 +72,6 @@ function shortcutOf(e: KeyboardEvent): KeyName | null {
 }
 import { look } from "@/lib/updater";
 import { linksIn } from "@/lib/links";
-import { lookAhead, lookUp } from "@/lib/ahead";
 import { BOT_CHECK, takeUnfinished, useTransferring } from "@/lib/queue";
 import DownloadsButton from "@/components/DownloadsPanel";
 import { offerUpdate } from "@/lib/updateFlow";
@@ -87,102 +86,10 @@ import {
   type ThemePref,
 } from "@/lib/theme";
 
-/// A single in-flight or finished download, keyed so the UI can show a
-/// progress bar per format button without them interfering.
-export interface ActiveDownload {
-  key: string; // `${format}-${quality ?? "auto"}`
-  id: string; // unique per attempt — pause/stop target this, not key
-  format: DownloadFormat;
-  quality?: number;
-  progress: DownloadProgress;
-  done: boolean;
-  filePath: string | null;
-  error: string | null;
-  stopped: boolean;
-}
-
-// AI mode chains a Groq call (with key rotation) and then a yt-dlp search —
-// a genuinely multi-step, multi-second wait, so the button walks through
-// what's actually happening instead of sitting on one static word.
-const AI_LOADING_PHRASES = [
-  "Reading your request…",
-  "Asking AI to turn it into a search…",
-  "Still waiting on AI (retrying a key)…",
-  "Searching YouTube for a match…",
-];
-
-/// One line under the heading on an empty screen, saying what this source
-/// takes. The rail already names the source; this says what to do with it,
-/// which is the question someone opening the app actually has.
-const TAB_LEADS: Record<TabId, string> = {
-  youtube: "Paste a video or playlist link, or several links at once, to pull the audio or the video.",
-  spotify: "Paste a song, album or playlist link. It downloads from YouTube Music.",
-  deezer: "Paste a song, album or playlist link. It downloads from YouTube Music.",
-  tiktok: "Paste a TikTok link to save the clip.",
-  instagram: "Paste a reel or post link to save it.",
-  twitter: "Paste a post link to save the video in it.",
-  twitch: "Paste a VOD or clip link to save it.",
-  other: "Paste a link from almost any video site, or several at once.",
-  ai: "Describe what you're after and yt2mp finds it on YouTube.",
-  convert: "Turn a video, song or picture into another format.",
-  scan: "Paste a page address to find the videos on it.",
-  images: "Paste a page address to list every picture on it. Click one to save it.",
-  history: "Everything you downloaded, newest first. Click one to fetch it again.",
-};
-
-/// Per-tab copy. The placeholder shows the shape of link that tab expects,
-/// which is faster to act on than a generic "paste a link" — people
-/// recognise their own URLs.
-const TAB_PLACEHOLDERS: Record<TabId, string> = {
-  youtube: "youtube.com/watch?v=…  ·  or a playlist link",
-  spotify: "open.spotify.com/track/…  ·  or an album or playlist",
-  deezer: "deezer.com/track/…  ·  or an album or playlist",
-  tiktok: "tiktok.com/@user/video/…",
-  instagram: "instagram.com/reel/…",
-  twitter: "x.com/user/status/…",
-  twitch: "twitch.tv/videos/…  ·  or a clip link",
-  other: "Paste any link",
-  ai: "Describe the song or video you want…",
-  // The convert tab has no input field — it uses a file picker instead — so
-  // this is never rendered. It exists because the record is keyed by tab.
-  convert: "",
-  // Likewise: the scan tab carries its own input, with its own placeholder.
-  scan: "",
-  images: "",
-  // And the history tab is a list, not an entry field.
-  history: "",
-};
-
-/// Tabs with a caveat worth stating before the user hits it. Empty string
-/// means no notice.
-///
-/// Written for the person using the app, not for someone who maintains it.
-/// The earlier wording leaned on "yt-dlp", "upstream" and "Settings →
-/// Updates" — three things that mean nothing to someone who just wants a
-/// video. What they need is: is it me or is it them, is there anything I can
-/// do, and will it come back. Nothing else belongs here.
-const TAB_NOTICES: Partial<Record<TabId, string>> = {
-  tiktok:
-    "TikTok links not working? Check for updates in Settings.",
-  ai: "AI search only looks on YouTube.",
-};
-
-/// Tabs whose downloads are known to be failing, surfaced as a dot on the
-/// tab itself so it's visible before anyone commits to typing.
-const DEGRADED_TABS: Partial<Record<TabId, string>> = {
-  // TikTok is deliberately no longer marked degraded. Measured 2026-09-18:
-  // the bundled downloader (2026.07.04) fails every link, and the current
-  // one (2026.08.19) downloads them — it learned to answer TikTok's
-  // challenge. So the tab is not broken, it is out of date, and the notice
-  // says where the update button is. A warning dot that stays up after the
-  // thing works is how people learn to ignore warning dots.
-  // Instagram is no longer marked either. Re-measured 2026-09-26 with no
-  // login: public posts and reels download again, and the ones that fail
-  // are private or photo-only, which the error on the attempt now says.
-};
-
 export default function App() {
   const iconStyle = usePrefs().iconStyle;
+  // Before anything below is drawn, so nothing flashes in English.
+  setLang(usePrefs().language || systemLang());
   useIconSet(iconStyle);
   const [tab, setTab] = useState<TabId>(() => loadPrefs().startTab);
   const [url, setUrl] = useState("");
@@ -190,10 +97,13 @@ export default function App() {
   const [loadingPhrase, setLoadingPhrase] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<VideoInfo | null>(null);
+  /// What else an AI search may have meant, for when the first isn't it.
+  const [others, setOthers] = useState<SearchHit[]>([]);
   const [playlist, setPlaylist] = useState<PlaylistInfo | null>(null);
-  const [downloads, setDownloads] = useState<Record<string, ActiveDownload>>({});
+  const [post, setPost] = useState<Post | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
   const [theme, setTheme] = useState<ThemePref>(loadPref);
   // null while the first check is in flight — the window stays empty for that
   // moment rather than flashing the main UI and then covering it.
@@ -202,6 +112,17 @@ export default function App() {
   // the same things: switching tabs away from its Stop button, and installing
   // an update that would kill the process.
   const [converting, setConverting] = useState(false);
+  const [convertPage, setConvertPage] = useState<ConvertPage>("files");
+  const [qrSeed, setQrSeed] = useState<{ text: string; name: string } | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => {
+      setQrSeed((e as CustomEvent<{ text: string; name: string }>).detail);
+      setConvertPage("qr");
+      setTab("convert");
+    };
+    window.addEventListener("yt2mp:qr", show);
+    return () => window.removeEventListener("yt2mp:qr", show);
+  }, []);
   // Downloads started from the page scanner and from a playlist. Each screen
   // owns its own rows, so each reports whether any of them is still running.
   // Kept apart from `converting` so the message names the right thing: the
@@ -237,8 +158,8 @@ export default function App() {
     toast({
       id: "resumed",
       tone: "info",
-      title: `Picking up ${left.length} unfinished ${left.length === 1 ? "download" : "downloads"}`,
-      body: "They're in the Downloads list at the top.",
+      title: t(left.length === 1 ? "Picking up 1 unfinished download" : "Picking up {n} unfinished downloads", { n: left.length }),
+      body: t("They're in the Downloads list at the top."),
     });
   }, [ready]);
 
@@ -285,12 +206,12 @@ export default function App() {
           sticky: true,
           title:
             kind === "search"
-              ? "Daily AI search limit reached"
-              : "Song matches are not being checked by AI",
+              ? t("Daily AI search limit reached")
+              : t("Song matches are not being checked by AI"),
           body:
             kind === "search"
-              ? "Searching with your exact words instead. Add your own key in Settings, AI, for no limit."
-              : "Today's AI checks are used up, so songs are matched without them and a few may be the wrong version. Add your own key in Settings, AI, for no limit.",
+              ? t("Searching with your exact words instead. Add your own key in Settings, AI, for no limit.")
+              : t("Today's AI checks are used up, so songs are matched without them and a few may be the wrong version. Add your own key in Settings, AI, for no limit."),
         })
       ),
     []
@@ -342,7 +263,7 @@ export default function App() {
     setError(null);
     setInfo(null);
     setPlaylist(null);
-    setDownloads({});
+    setPost(null);
     if (!clean) return;
 
     // Several links make one list, downloaded the way a playlist is.
@@ -360,7 +281,7 @@ export default function App() {
     const phraseTimer =
       targetMode === "ai"
         ? setInterval(() => {
-            setLoadingPhrase((p) => Math.min(p + 1, AI_LOADING_PHRASES.length - 1));
+            setLoadingPhrase((p) => Math.min(p + 1, 3));
           }, 2500)
         : null;
 
@@ -369,14 +290,36 @@ export default function App() {
       if (run !== fetchRun.current) return;
       if (data.kind === "playlist") {
         setPlaylist(data.playlist);
-      } else {
+      } else if (data.kind === "video") {
         setInfo(data.video);
-      }
+        setOthers(data.others ?? []);
+      } else setPost(data.post);
     } catch (err) {
       if (run !== fetchRun.current) return;
       setError(typeof err === "string" ? err : "Something went wrong.");
     } finally {
       if (phraseTimer) clearInterval(phraseTimer);
+      if (run === fetchRun.current) setLoading(false);
+    }
+  }
+
+  /// "Not it?": another of the AI's finds takes the place of the one shown,
+  /// which joins the others. The words stay as they were typed.
+  async function showOther(hit: SearchHit) {
+    if (!info) return;
+    const run = ++fetchRun.current;
+    const back: SearchHit = { id: info.id, title: info.title, channel: info.uploader, duration: info.duration };
+    setLoading(true);
+    setLoadingPhrase(3);
+    setInfo(null);
+    try {
+      const data = await fetchInfo(`https://www.youtube.com/watch?v=${hit.id}`, "link");
+      if (run !== fetchRun.current || data.kind !== "video") return;
+      setInfo(data.video);
+      setOthers((l) => l.map((o) => (o.id === hit.id ? back : o)));
+    } catch (err) {
+      if (run === fetchRun.current) setError(typeof err === "string" ? err : "Something went wrong.");
+    } finally {
       if (run === fetchRun.current) setLoading(false);
     }
   }
@@ -392,7 +335,7 @@ export default function App() {
     const run = fetchRun.current;
     setPlaylist({
       id,
-      title: `${links.length} links`,
+      title: t("{n} links", { n: links.length }),
       entries: links.map((url) => ({ id: url, title: url, url, duration: 0, uploader: "", thumbnail: "" })),
     });
     const fill = (url: string, entries: (e: PlaylistEntry) => PlaylistEntry[]) =>
@@ -408,7 +351,9 @@ export default function App() {
             fill(url, (e) =>
               data.kind === "video"
                 ? [{ ...e, title: data.video.title, duration: data.video.duration, uploader: data.video.uploader }]
-                : data.playlist.entries
+                : data.kind === "playlist"
+                  ? data.playlist.entries
+                  : [e]
             );
           } else {
             const rows = await linkBrief(url);
@@ -417,7 +362,7 @@ export default function App() {
         } catch (err) {
           if (err === BOT_CHECK) {
             waiting.length = 0;
-            toast({ id: "robot", tone: "warn", title: "YouTube stopped answering", body: BOT_CHECK });
+            toast({ id: "robot", tone: "warn", title: t("YouTube stopped answering"), body: t(BOT_CHECK) });
             return;
           }
           fill(url, (e) => [{ ...e, uploader: typeof err === "string" ? err : "Couldn't read this link." }]);
@@ -429,18 +374,6 @@ export default function App() {
     const rest = links.filter((l) => !asksYouTube(l));
     for (let i = 0; i < 2; i++) void reader(slow, 500);
     for (let i = 0; i < 4; i++) void reader(rest, 0);
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    // Fetching clears the board, the same as switching tabs does, and a
-    // running download's Stop button goes with it: the transfer carries on
-    // in the background with nothing on screen to stop it.
-    if (converting) {
-      waitForDownload("fetching another link");
-      return;
-    }
-    loadInfo(url, mode);
   }
 
   /// True while any transfer is still running. Two things check it: switching
@@ -455,28 +388,8 @@ export default function App() {
   const busyRef = useRef(downloadInProgress);
   busyRef.current = downloadInProgress;
 
-  /// Said as a toast, not in the error slot: nothing failed, and the error
-  /// slot would push the running download's row down the screen.
-  function waitForDownload(doing: string) {
-    toast({
-      id: "busy",
-      tone: "warn",
-      title: converting ? "A conversion is still running" : "A download is still running",
-      body: `Let it finish, or stop it, before ${doing}.`,
-    });
-  }
-
   function switchTab(next: TabId) {
     if (next === tab) return;
-
-    // An in-flight download keeps running in Rust regardless of what the UI
-    // shows, so clearing the board while one is going would hide a live
-    // transfer with no way to get back to its Stop button. Leaving the tab is
-    // allowed; wiping the evidence is not.
-    if (converting) {
-      waitForDownload("switching tabs");
-      return;
-    }
 
     fetchRun.current++;
     setLoading(false);
@@ -485,7 +398,7 @@ export default function App() {
     setError(null);
     setInfo(null);
     setPlaylist(null);
-    setDownloads({});
+    setPost(null);
   }
 
   /// Typing or pasting a link from another site moves to that site's tab.
@@ -495,6 +408,7 @@ export default function App() {
   function handleUrlChange(next: string) {
     setUrl(next);
     if (tab === "ai") return; // AI takes prose, not URLs
+    if (tab === "other" && linksIn(next).length > 1) return; // a mixed list stays where it is
 
     const detected = tabForUrl(next);
     // "other" is the catch-all; don't yank someone off a specific tab for it.
@@ -504,82 +418,7 @@ export default function App() {
     }
   }
 
-  async function beginDownload(format: DownloadFormat, quality?: number, codec?: DownloadCodec) {
-    if (!info) return;
-    const key = `${format}-${quality ?? "auto"}`;
-    const id = crypto.randomUUID();
-
-    // Download must use the resolved page URL, not the raw input: in AI mode
-    // the input is a search phrase rather than a URL, and a pasted short link
-    // (vm.tiktok.com, t.co) is not what yt-dlp should be handed twice.
-    // Falling back to a YouTube watch URL only makes sense for YouTube.
-    const videoUrl =
-      info.webpageUrl ||
-      (info.platform === "youtube"
-        ? `https://www.youtube.com/watch?v=${info.id}`
-        : url.trim());
-
-    setDownloads((d) => ({
-      ...d,
-      [key]: {
-        key,
-        id,
-        format,
-        quality,
-        progress: { percent: 0, stage: "Starting" },
-        done: false,
-        filePath: null,
-        error: null,
-        stopped: false,
-      },
-    }));
-
-    // Only this download's own row: after a tab switch or a new fetch the
-    // board is someone else's, and the download goes on in the line.
-    const mine = (change: (row: ActiveDownload) => ActiveDownload) =>
-      setDownloads((d) => (d[key]?.id === id ? { ...d, [key]: change(d[key]) } : d));
-    const unsubscribe = onDownloadProgress(id, (progress) => mine((row) => ({ ...row, progress })));
-
-    try {
-      const filePath = await startDownload({
-        id,
-        url: videoUrl,
-        format,
-        quality,
-        codec,
-        title: info.title,
-        uploader: info.uploader,
-        record: {
-          videoId: info.id,
-          // A Spotify or Deezer song replays from its own link, so it lands back
-          // on that tab and is matched afresh.
-          url: info.sourceUrl ?? videoUrl,
-          thumbnail: info.thumbnail,
-          platform: info.platform,
-        },
-      });
-      mine((row) => ({ ...row, done: true, filePath }));
-      if (loadPrefs().openWhenDone) revealFile(filePath).catch(() => {});
-    } catch (err) {
-      const message = typeof err === "string" ? err : "Download failed.";
-      mine((row) => ({ ...row, error: message, stopped: message === "Download stopped" }));
-    } finally {
-      unsubscribe();
-    }
-  }
-
-  function handleStop(key: string) {
-    const dl = downloads[key];
-    if (!dl) return;
-    stopDownload(dl.id);
-  }
-
   function replayHistory(item: HistoryItem) {
-    // Same reason as handleSubmit: this replaces whatever is on screen.
-    if (converting) {
-      waitForDownload("fetching another link");
-      return;
-    }
     // History stores resolved page URLs whichever tab found them, so a replay
     // always goes through link mode — landing on the tab the item came from.
     setTab(item.platform ?? tabForUrl(item.url) ?? "other");
@@ -587,7 +426,7 @@ export default function App() {
     setError(null);
     setInfo(null);
     setPlaylist(null);
-    setDownloads({});
+    setPost(null);
     loadInfo(item.url, "link");
   }
 
@@ -596,10 +435,6 @@ export default function App() {
   function downloadFromPage(target: DownloadTarget) {
     activateTab(null);
     setSettingsOpen(false);
-    if (converting) {
-      waitForDownload("fetching another link");
-      return;
-    }
     if (target.tab === "other" && target.pageTab) {
       setTab("scan");
       setLiveScan((prev) => ({ id: target.pageTab!, n: (prev?.n ?? 0) + 1 }));
@@ -610,7 +445,7 @@ export default function App() {
     setError(null);
     setInfo(null);
     setPlaylist(null);
-    setDownloads({});
+    setPost(null);
     loadInfo(target.url, "link");
   }
 
@@ -634,32 +469,28 @@ export default function App() {
     toast({
       id: "clipboard",
       tone: "info",
-      title: links.length === 1 ? "Download the copied link?" : `Download the ${links.length} copied links?`,
+      title: links.length === 1 ? t("Download the copied link?") : t("Download the {n} copied links?", { n: links.length }),
       body: links.length === 1 ? links[0] : links.slice(0, 2).join("\n") + (links.length > 2 ? "\n…" : ""),
       sticky: true,
       actions: [
         {
-          label: "Fetch",
+          label: t("Fetch"),
           primary: true,
           enter: true,
           onClick: () => {
             dismissToast("clipboard");
             activateTab(null);
             setSettingsOpen(false);
-            if (converting) {
-              waitForDownload("fetching another link");
-              return;
-            }
             setTab(tabForUrl(links[0]) ?? "other");
             setUrl(key);
             setError(null);
             setInfo(null);
             setPlaylist(null);
-            setDownloads({});
+            setPost(null);
             loadInfo(key, "link");
           },
         },
-        { label: "Not now", onClick: () => dismissToast("clipboard") },
+        { label: t("Not now"), onClick: () => dismissToast("clipboard") },
       ],
     });
   };
@@ -685,8 +516,30 @@ export default function App() {
   // The converter is never "bare": its own list is the subject of the screen
   // from the first file on, and centring it would move the whole list every
   // time a file was added.
-  const bare = tab !== "convert" && tab !== "scan" && tab !== "images" && tab !== "history" && !info && !playlist;
-  const tabLabel = TABS.find((t) => t.id === tab)?.label ?? "yt2mp";
+
+  /// Back to the empty box, on the same tab.
+  function reset(words = "") {
+    fetchRun.current++;
+    setLoading(false);
+    setUrl(words);
+    setError(null);
+    setInfo(null);
+    setPlaylist(null);
+    setPost(null);
+  }
+  const link = { url, busy: loading, onUrl: handleUrlChange, onSubmit: () => loadInfo(url, mode) };
+  const result: InfoResult | null = post ? { kind: "post", post } : playlist ? { kind: "playlist", playlist } : info ? { kind: "video", video: info } : null;
+  const screen =
+    tab === "history" ? (
+      <HistoryScreen history={history} onReplay={replayHistory} onRemove={(id) => setHistory(removeHistory(id))} onClear={() => setHistory(clearHistory())} />
+    ) :
+    error ? (
+      <Trouble error={error} tab={tab} onRetry={() => loadInfo(url, mode)} onNew={() => reset(tab === "ai" ? url : "")} onLogin={(site) => startLogin(site, () => loadInfo(url, mode))} />
+    ) : tab === "ai" ? (
+      <AiScreen link={link} step={loadingPhrase} info={info} others={others} onOther={showOther} onAgain={() => reset(url)} />
+    ) : (
+      <LinkTab tab={tab} result={result} link={link} onNew={() => reset()} />
+    );
 
   return (
     // The tab sets --accent for the whole window. Surfaces stay neutral in
@@ -717,9 +570,9 @@ export default function App() {
           type="button"
           className="chrome-btn"
           aria-label={
-            resolveTheme(theme) === "dark" ? "Switch to light theme" : "Switch to dark theme"
+            resolveTheme(theme) === "dark" ? t("Switch to light theme") : t("Switch to dark theme")
           }
-          title={resolveTheme(theme) === "dark" ? "Light theme" : "Dark theme"}
+          title={resolveTheme(theme) === "dark" ? t("Light theme") : t("Dark theme")}
           // Flips what is on screen, every click. It used to cycle
           // system → light → dark → system, and on a dark desktop the
           // dark → system step changed nothing visible, so going from dark
@@ -738,8 +591,8 @@ export default function App() {
         <button
           type="button"
           className={`chrome-btn${settingsOpen && !browsing ? " chrome-btn-on" : ""}`}
-          aria-label="Settings"
-          title="Settings"
+          aria-label={t("Settings")}
+          title={t("Settings")}
           onClick={() => {
             // Settings open on the app's screen, which a page would cover.
             if (browsing) {
@@ -765,135 +618,47 @@ export default function App() {
       {webTab ? <BrowserView tab={webTab} onDownload={downloadFromPage} /> : null}
       <div className={`body${browsing ? " body-away" : ""}`}>
         {needsTools ? null : (
-          <SourceRail active={tab} onSelect={switchTab} degraded={DEGRADED_TABS} />
+          <SourceRail active={tab} onSelect={switchTab} />
         )}
 
         <div className="body-main">
       {settingsOpen ? (
-        <SettingsPanel
+        <div className="set-box">
+        <SettingsScreen
+          start={settingsPage}
           onClose={() => {
             setSettingsOpen(false);
             // The history's size and contents are set in there.
             setHistory(loadHistory());
           }}
           theme={theme}
-          onThemeChange={setTheme}
+          onTheme={setTheme}
           busy={downloadInProgress}
+          onLogin={(site) =>
+            startLogin(site, () => {
+              setSettingsPage("accounts");
+              setSettingsOpen(true);
+            })
+          }
         />
+        </div>
       ) : null}
 
       {needsTools ? <FirstRun onReady={setTools} /> : null}
 
-      {/* Not merely hidden: the input below autofocuses, and a form that
-          cannot work yet should not be holding the caret while the tools it
-          depends on are still downloading. */}
-      {/* With nothing fetched yet the shell centres itself: otherwise the
-          entry field and an empty history sit in a small cluster at the top
-          with the rest of the window left as dead space. Once a result or a
-          playlist exists there is enough to fill the page and it goes back
-          to flowing from the top. */}
-      {needsTools ? null : (
-      <main className={`app-shell${bare ? " app-shell-empty" : ""}`}>
-        <div className="tab-panel" role="tabpanel">
-          {/* The converter keeps its heading even once files are listed: it
-              is not centred like the empty state, and without it the tab opens
-              on a bare "Choose files" button that never says what the tab is
-              for. */}
-          {bare || tab === "convert" || tab === "scan" || tab === "images" || tab === "history" ? (
-            <div className="entry-head">
-              <h1 className="entry-title">{tabLabel}</h1>
-              <p className="entry-lead">{TAB_LEADS[tab]}</p>
-            </div>
-          ) : null}
-
-          {/* The converter takes files, not a link, so it replaces the entry
-              form rather than sitting under it — an input that does nothing on
-              this tab would be the most prominent dead control on screen. */}
-          {tab === "convert" ? (
-            <ConvertPanel onBusyChange={setConverting} />
-          ) : tab === "scan" ? (
-            <ScanPanel live={liveScan} />
-          ) : tab === "images" ? (
-            <ImagesPanel />
-          ) : tab === "history" ? (
-            <HistoryList
-              history={history}
-              onReplay={replayHistory}
-              onRemove={(id) => setHistory(removeHistory(id))}
-              onClear={() => setHistory(clearHistory())}
-            />
-          ) : (
-          <form className="download-form" onSubmit={handleSubmit}>
-            <input
-              type="text"
-              placeholder={TAB_PLACEHOLDERS[tab]}
-              value={url}
-              onChange={(e) => handleUrlChange(e.target.value)}
-              // A one-line box glues pasted lines together; the links are
-              // split here, while the line breaks are still in the clipboard.
-              onPaste={(e) => {
-                const links = tab === "ai" ? [] : linksIn(e.clipboardData.getData("text"));
-                if (links.length > 1) {
-                  e.preventDefault();
-                  handleUrlChange(links.join(" "));
-                } else if (links.length === 1) {
-                  lookAhead(links[0], fetchInfo);
-                }
-              }}
-              className="url-input"
-              autoFocus
-              spellCheck={false}
-            />
-            <button
-              type="submit"
-              className={`submit-btn${loading ? " submit-btn-loading" : ""}`}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <span className="submit-spinner" aria-hidden="true" />
-                  {mode === "ai" ? AI_LOADING_PHRASES[loadingPhrase] : "Fetching…"}
-                </>
-              ) : (
-                "Fetch"
-              )}
-            </button>
-          </form>
-          )}
-
-          {/* The notice is a warning about what is likely to happen. Once it
-              has happened, the error below says the same thing about the
-              actual attempt, and showing both stacks two paragraphs of nearly
-              identical text on one screen. The error wins: it is about what
-              the user just did. */}
-          {TAB_NOTICES[tab] && !error ? (
-            <div className={`note ${DEGRADED_TABS[tab] ? "note-warn" : "note-info"}`}>
-              <span className="note-icon" aria-hidden="true">
-                <ToneIcon tone={DEGRADED_TABS[tab] ? "warn" : "info"} />
-              </span>
-              <p className="note-text note-body">{TAB_NOTICES[tab]}</p>
-            </div>
-          ) : null}
-
-          {/* Inside the entry column, so on the empty screen it is as wide
-              as the field it is about rather than the whole window. */}
-          {error ? <ErrorNote message={error} onDismiss={() => setError(null)} /> : null}
-        </div>
-
-        {info ? (
-          <ResultCard
-            info={info}
-            downloads={downloads}
-            onDownload={beginDownload}
-            onStop={handleStop}
-          />
-        ) : null}
-
-        {playlist ? (
-          <PlaylistView key={playlist.id} playlist={playlist} />
-        ) : null}
-      </main>
-      )}
+      {/* The link screens are not merely hidden while the tools download:
+          their field takes the caret, and it can't work yet. */}
+      {/* Stays mounted, so a running conversion survives a look at another tab. */}
+      <div className="pane" hidden={tab !== "convert" || needsTools}>
+        <ConvertScreen active={tab === "convert" && !settingsOpen} page={convertPage} onPage={setConvertPage} seed={qrSeed} onBusy={setConverting} />
+      </div>
+      <div className="pane" hidden={tab !== "scan" || needsTools}>
+        <FindScreen live={liveScan} active={tab === "scan" && !settingsOpen} />
+      </div>
+      <div className="pane" hidden={tab !== "images" || needsTools}>
+        <ImagesScreen />
+      </div>
+      {needsTools || tab === "convert" || tab === "scan" || tab === "images" ? null : <div key={tab} className="pane">{screen}</div>}
         </div>
       </div>
       {/* Nothing drawn here shows over a page, so toasts wait for the app's

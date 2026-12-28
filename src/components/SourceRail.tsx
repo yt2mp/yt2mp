@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { t } from "@/lib/i18n";
+import { useEffect, useRef, useState } from "react";
 import type { Platform } from "@/lib/api";
 import StyleGlyph, { hasStyled } from "@/components/StyleGlyph";
 import { useIconSet } from "@/lib/iconSet";
@@ -258,13 +259,30 @@ export default function SourceRail({ active, onSelect, degraded }: SourceRailPro
     return 0;
   }
 
+  const at = tabs.findIndex((tab) => tab.id === active);
+  // A long way takes a little longer, or the colour only blinks from one end
+  // to the other.
+  const last = useRef(at);
+  const far = Math.abs(at - last.current);
+  useEffect(() => {
+    last.current = at;
+  }, [at]);
+
   return (
     <nav
       className="rail"
       role="tablist"
-      aria-label="Source"
+      aria-label={t("Source")}
       aria-orientation="vertical"
     >
+      <div className="rail-in" style={{ "--n": tabs.length } as React.CSSProperties}>
+      {at >= 0 ? (
+        <span
+          aria-hidden="true"
+          className={`rail-glider${drag && !drag.settling ? " rail-glider-held" : ""}`}
+          style={{ transform: `translateY(calc(${at * 100}% + ${shift(at)}px))`, transitionDuration: far ? `${Math.min(520, 260 + far * 24)}ms` : undefined }}
+        />
+      ) : null}
       {tabs.map((tab, i) => {
         const Icon = tab.icon;
         const isActive = tab.id === active;
@@ -282,8 +300,8 @@ export default function SourceRail({ active, onSelect, degraded }: SourceRailPro
             aria-selected={isActive}
             // The full name lives in the tooltip and the accessible name, so
             // the short label under the icon never has to carry it alone.
-            title={warning ? `${tab.label}: ${warning}` : tab.label}
-            aria-label={tab.label}
+            title={warning ? `${t(tab.label)}: ${warning}` : t(tab.label)}
+            aria-label={t(tab.label)}
             className={`rail-item rail-${tab.id}${isActive ? " rail-item-active" : ""}${
               lifted ? " rail-lifted" : ""
             }${drag && !lifted ? " rail-making-room" : ""}${
@@ -311,10 +329,11 @@ export default function SourceRail({ active, onSelect, degraded }: SourceRailPro
                 </span>
               ) : null}
             </span>
-            <span className="rail-name">{tab.short}</span>
+            <span className="rail-name">{t(tab.short)}</span>
           </button>
         );
       })}
+      </div>
     </nav>
   );
 }

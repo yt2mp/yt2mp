@@ -74,7 +74,7 @@ const CONTENT: Partial<Record<TabId, RegExp>> = {
   youtube: /^\/(watch|shorts\/[\w-]+|live\/[\w-]+|playlist|embed\/[\w-]+)/,
   spotify: /^\/(intl-[a-z-]+\/)?(track|album|playlist)\/[A-Za-z0-9]+/,
   deezer: /^\/([a-z]{2}(-[a-z]+)?\/)?(track|album|playlist)\/\d+/,
-  instagram: /^\/(([^/]+\/)?(p|reel|reels|tv)\/[\w-]+)/,
+  instagram: /^\/(([^/]+\/)?(p|reel|reels|tv)\/[\w-]+|stories\/[^/]+)/,
   twitter: /^\/[^/]+\/status\/\d+/,
 };
 

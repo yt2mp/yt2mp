@@ -16,6 +16,8 @@ const COMMANDS: &[&str] = &[
     "scan_images",
     "save_image",
     "save_text",
+    "save_drawing",
+    "file_thumb",
     "save_subs",
     "save_a_copy",
     "file_size",
@@ -48,6 +50,8 @@ const COMMANDS: &[&str] = &[
     "set_tray",
     "tab_images",
     "clear_browsing_data",
+    "site_logins",
+    "site_logout",
 ];
 
 fn main() {

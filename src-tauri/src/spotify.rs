@@ -417,7 +417,7 @@ fn candidate_from(item: &Value) -> Option<Candidate> {
     })
 }
 
-fn parse_clock(s: &str) -> Option<f64> {
+pub fn parse_clock(s: &str) -> Option<f64> {
     let parts: Vec<u64> = s.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?;
     match parts.as_slice() {
         [m, s] => Some((m * 60 + s) as f64),

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import AppLogo from "@/components/AppLogo";
 import { activate, closeTab, newTab, tabLabel, useBrowser, type Tab } from "@/lib/browser";
 import { useToasts } from "@/lib/toast";
@@ -15,7 +16,7 @@ export default function BrowserStrip() {
   const waiting = useToasts().length > 0 && active !== null;
 
   return (
-    <div className="strip" role="tablist" aria-label="Tabs" data-tauri-drag-region>
+    <div className="strip" role="tablist" aria-label={t("Tabs")} data-tauri-drag-region>
       <button
         type="button"
         role="tab"
@@ -26,7 +27,7 @@ export default function BrowserStrip() {
       >
         <AppLogo size={18} />
         <span className="strip-app-name">yt2mp</span>
-        {waiting ? <span className="strip-dot" aria-label="New notice" /> : null}
+        {waiting ? <span className="strip-dot" aria-label={t("New notice")} /> : null}
       </button>
 
       {tabs.map((tab) => (
@@ -36,8 +37,8 @@ export default function BrowserStrip() {
       <button
         type="button"
         className="strip-new"
-        aria-label="New tab"
-        title="New tab (Ctrl+T)"
+        aria-label={t("New tab")}
+        title={`${t("New tab")} (Ctrl+T)`}
         onClick={newTab}
       >
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -82,8 +83,8 @@ function StripTab({ tab, on }: { tab: Tab; on: boolean }) {
       <button
         type="button"
         className="strip-close"
-        aria-label={`Close ${label}`}
-        title="Close tab (Ctrl+W)"
+        aria-label={`${t("Close")}: ${label}`}
+        title={`${t("Close tab")} (Ctrl+W)`}
         onClick={(e) => {
           e.stopPropagation();
           closeTab(tab.id);
