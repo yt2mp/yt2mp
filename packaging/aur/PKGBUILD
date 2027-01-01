@@ -14,7 +14,7 @@ conflicts=('yt2mp')
 # Stripping breaks yt-dlp: its Python code is stored behind the program itself.
 options=('!strip' '!debug')
 source=("https://github.com/yt2mp/yt2mp/releases/download/v${pkgver}/yt2mp_${pkgver}_amd64.deb")
-sha256sums=('SKIP')
+sha256sums=('f6adeee3a4c72686c35bb40829938c65e1753f0efef83b845c05c1ce86d59794')
 
 package() {
   bsdtar -xf data.tar.* -C "$pkgdir"
