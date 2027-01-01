@@ -25,7 +25,7 @@ converte para 34 formatos e tem um navegador embutido. Sem conta, sem servidor, 
 | Plataforma | Arquivo |
 |---|---|
 | Windows | `yt2mp_x.y.z_x64-setup.exe` (por usuário, atualiza sozinho) ou `yt2mp_x.y.z_x64_en-US.msi` (para todo o computador) |
-| Linux | `yt2mp_x.y.z_amd64.AppImage` |
+| Linux | `yt2mp_x.y.z_amd64.deb` (Debian, Ubuntu, Mint), `yt2mp-x.y.z-1.x86_64.rpm` (Fedora) or `yt2mp_x.y.z_amd64.AppImage` |
 | Android | [`yt2mp_0.8.3_android.apk`](https://github.com/yt2mp/yt2mp/releases/tag/v0.8.3) |
 
 Tudo está na **[versão mais recente](https://github.com/yt2mp/yt2mp/releases/latest)**.

@@ -27,9 +27,17 @@ pub struct Item {
     pub taken: u64,
 }
 
+/// The music under a TikTok photo post.
+#[derive(Serialize, Clone, Debug)]
+pub struct Sound {
+    pub url: String,
+    pub duration: f64,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Post {
+    pub site: Platform,
     pub id: String,
     pub url: String,
     pub owner: String,
@@ -37,6 +45,8 @@ pub struct Post {
     pub caption: String,
     pub story: bool,
     pub items: Vec<Item>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<Sound>,
 }
 
 impl Post {
@@ -44,7 +54,7 @@ impl Post {
     pub fn title(&self) -> String {
         let line = self.caption.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
         match line.chars().count() {
-            0 => format!("{} on Instagram", self.owner),
+            0 => format!("{} on {}", self.owner, self.site.label()),
             1..=80 => line.to_string(),
             _ => line.chars().take(80).collect::<String>().trim_end().to_string(),
         }
@@ -134,6 +144,8 @@ fn from_embed(page: &str, code: &str) -> Option<Post> {
     };
     let items: Vec<Item> = nodes.into_iter().filter_map(embed_item).collect();
     (!items.is_empty()).then(|| Post {
+        site: Platform::Instagram,
+        sound: None,
         id: code.to_string(),
         url: format!("{HOME}p/{code}/"),
         owner: text(media, "/owner/username"),
@@ -196,6 +208,8 @@ pub async fn signed(code: &str, cookie: &str) -> Result<Post, String> {
         return Err(crate::platform::GONE.into());
     }
     Ok(Post {
+        site: Platform::Instagram,
+        sound: None,
         id: code.to_string(),
         url: format!("{HOME}p/{code}/"),
         owner: text(media, "/user/username"),
@@ -237,6 +251,8 @@ fn from_reel(data: &Value, only: Option<&str>, url: String) -> Result<Post, Stri
         return Err("That story is gone. Stories disappear after 24 hours.".into());
     }
     Ok(Post {
+        site: Platform::Instagram,
+        sound: None,
         id: number_text(reel, "id"),
         url,
         owner: text(reel, "/user/username"),

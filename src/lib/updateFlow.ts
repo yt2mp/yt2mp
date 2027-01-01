@@ -20,9 +20,11 @@ export function offerUpdate(update: Available, isBusy: () => boolean) {
     title: t("Update available"),
     body: update.canInstall
       ? t("Version {v}. yt2mp restarts to install it.", { v: update.version })
-      : t("Version {v} is on GitHub.", { v: update.version }),
+      : update.bySystem
+        ? t("Version {v} is out. It comes with your system updates.", { v: update.version })
+        : t("Version {v} is on GitHub.", { v: update.version }),
     actions: [
-      update.canInstall
+      ...(update.bySystem ? [] : [update.canInstall
         ? { label: t("Update now"), primary: true, onClick: () => void installUpdate(update, isBusy) }
         : {
             label: t("Open GitHub"),
@@ -31,7 +33,7 @@ export function offerUpdate(update: Available, isBusy: () => boolean) {
               openReleasePage();
               dismissToast(CARD);
             },
-          },
+          }]),
       {
         label: t("Skip this version"),
         onClick: () => {

@@ -3,6 +3,13 @@
 All notable changes to yt2mp. Versions follow the app; the Android app and the website
 carry the same number. Dates are release dates.
 
+## 1.0.1 (2027-01-01)
+
+- TikTok photo posts open: save one picture, all of them, or the sound as an MP3. They used to be
+  refused as a link the app can't download from.
+- Linux: a .deb for Debian, Ubuntu and Mint and an .rpm for Fedora, next to the AppImage. yt2mp
+  shows up in the application menu like any other program.
+
 ## 1.0.0 (2026-12-29)
 
 - A new look from top to bottom. Every site has its own screen in its own colour, qualities say

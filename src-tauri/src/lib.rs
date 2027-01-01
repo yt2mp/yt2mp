@@ -21,6 +21,7 @@ mod sponsor;
 mod spotify;
 mod deezer;
 mod tabs;
+mod tiktok;
 mod tools;
 mod ytdlp;
 
@@ -100,6 +101,9 @@ async fn fetch_info(app: AppHandle, url: String, mode: String) -> Result<InfoRes
     if detected == platform::Platform::Instagram {
         return instagram_info(&clean).await;
     }
+    if detected == platform::Platform::TikTok {
+        return tiktok_info(&clean).await;
+    }
 
     let video = ytdlp::get_video_info(&clean, detected)
         .await
@@ -145,6 +149,27 @@ async fn instagram_info(url: &str) -> Result<InfoResult, String> {
     }
 }
 
+/// A video goes to yt-dlp, a photo post to src/tiktok.rs.
+async fn tiktok_info(url: &str) -> Result<InfoResult, String> {
+    let site = platform::Platform::TikTok;
+    let id = match tiktok::photo_id(url).await {
+        Some(id) => id,
+        None => match ytdlp::get_video_info(url, site).await {
+            // Sound without a picture is a photo post under a video address.
+            Ok(video) if video.available_heights.is_empty() => {
+                return Ok(match tiktok::photos(&video.id, logins::header(site)).await {
+                    Ok(post) => InfoResult::Post { post },
+                    Err(_) => InfoResult::Video { video, others: Vec::new() },
+                });
+            }
+            Ok(video) => return Ok(InfoResult::Video { video, others: Vec::new() }),
+            Err(e) => return Err(platform::explain_error(&e, site)),
+        },
+    };
+    let post = tiktok::photos(&id, logins::header(site)).await?;
+    Ok(InfoResult::Post { post })
+}
+
 /// One link of several pasted at once: see `ytdlp::brief`. YouTube is read
 /// without its format work, which is the slow part and not needed for a row.
 #[tauri::command]
@@ -156,6 +181,11 @@ async fn link_brief(app: AppHandle, url: String) -> Result<Vec<ytdlp::PlaylistEn
         logins::refresh(&app, detected).await;
         if let InfoResult::Post { post } = instagram_info(&url).await? {
             return Ok(post_rows(post));
+        }
+    }
+    if detected == platform::Platform::TikTok {
+        if let Some(id) = tiktok::photo_id(&url).await {
+            return Ok(post_rows(tiktok::photos(&id, logins::header(detected)).await?));
         }
     }
     let read_as = match detected {
@@ -1452,6 +1482,14 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// True when a package manager keeps this copy up to date. The AUR package
+/// leaves the mark (packaging/aur/PKGBUILD); the .deb and .rpm do not, because
+/// no repository serves them and the next version comes from GitHub.
+#[tauri::command]
+fn updated_by_system(app: AppHandle) -> bool {
+    app.path().resource_dir().is_ok_and(|d| d.join("updated-by-system").exists())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let started = std::time::SystemTime::now();
@@ -1533,6 +1571,7 @@ pub fn run() {
             update_ytdlp,
             check_ytdlp,
             app_version,
+            updated_by_system,
             choose_download_dir,
             forget_download_dir,
             save_converted,
@@ -1626,6 +1665,31 @@ fn set_tray(app: AppHandle, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Set YT2MP_TIKTOK_PHOTO to the link of a photo post, short or full.
+    #[tokio::test]
+    #[ignore = "asks TikTok"]
+    async fn a_tiktok_photo_post_gives_its_picture_and_its_sound() {
+        assert!(binaries::use_bundled_for_tests());
+        let link = std::env::var("YT2MP_TIKTOK_PHOTO").unwrap();
+        let InfoResult::Post { post } = tiktok_info(&link).await.unwrap() else { panic!("not a post") };
+        let (_, bytes, ext) = fetch_picture(&post.items[0].url, &post.url).await.unwrap();
+        eprintln!("{} {} pictures, {} bytes {ext}", post.url, post.items.len(), bytes.len());
+        assert!(bytes.len() > 1000);
+        // The full address and the video address of the same post end up there too.
+        for url in [post.url.clone(), post.sound.as_ref().unwrap().url.clone()] {
+            let got = tiktok_info(&url).await;
+            assert!(matches!(got, Ok(InfoResult::Post { .. })), "{url}: {}", serde_json::to_string(&got).unwrap());
+        }
+        let dest = std::env::temp_dir().join("yt2mp-tiktok-sound.mp3");
+        let (_keep, rx) = tokio::sync::watch::channel(Control::Run);
+        let site = platform::Platform::TikTok;
+        ytdlp::download_to_path(&post.sound.unwrap().url, "mp3", None, ytdlp::Codec::parse(None), &dest, site, None, false, rx, |_, _, _| {})
+            .await
+            .unwrap();
+        eprintln!("mp3 {} bytes", std::fs::metadata(&dest).unwrap().len());
+        std::fs::remove_file(dest).unwrap();
+    }
 
     // URL detection and per-site behaviour are tested in platform.rs, which
     // owns them now.

@@ -85,6 +85,7 @@
     "allow-update-ytdlp",
     "allow-check-ytdlp",
     "allow-app-version",
+    "allow-updated-by-system",
     "allow-choose-download-dir",
     "allow-forget-download-dir",
     "allow-save-converted",

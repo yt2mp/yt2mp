@@ -7,7 +7,7 @@ import { formatDuration, type Post, type VideoInfo } from "@/lib/api";
 import { IDLE, isLive, type Want } from "@/lib/grabs";
 import { getLang, t } from "@/lib/i18n";
 import { trackWant, useList } from "@/lib/list";
-import { postTracks, sizeName } from "@/lib/post";
+import { postTracks, sizeName, soundTrack } from "@/lib/post";
 import { useVideo } from "@/lib/video";
 import { ExtraRows } from "@/screens/Extras";
 import { Act, Big, Check, FolderCheck, Go, Ico, Kbps, LinkField, New, Pic, press, progressLine, Reveal, size, Two, useMenu, type LinkProps } from "@/screens/kit";
@@ -51,10 +51,10 @@ export function InstagramStart(props: LinkProps) {
   );
 }
 
-const Who = ({ name, avatar, line }: { name: string; avatar?: string; line: string }) => (
+const Who = ({ name, avatar, line, ring = true }: { name: string; avatar?: string; line: string; ring?: boolean }) => (
   <div className="who">
     {avatar ? (
-      <span className="ring">
+      <span className={ring ? "ring" : "ring none"}>
         <Pic src={avatar} className="av" />
       </span>
     ) : null}
@@ -147,6 +147,9 @@ export function PostScreen({ post, onNew }: { post: Post; onNew: () => void }) {
   const l = useList(rows, { id: post.id, title: rows.length ? (post.caption ? all[0].title.replace(/ 1$/, "") : post.owner) : post.owner }, soundOnly ? "mp3" : "mp4");
   const { now } = l;
   const photos = all.length - movies.length;
+  const music = soundTrack(post);
+  const musicKey = `${post.id}-sound/mp3`;
+  const playMusic = () => l.grabs.start(musicKey, trackWant(music!, "mp3"));
   const go = (i: number) => setAt(Math.max(0, Math.min(all.length - 1, i)));
 
   const busy = l.running ? all.findIndex((e) => l.get(e).at === "running") : -1;
@@ -218,7 +221,7 @@ export function PostScreen({ post, onNew }: { post: Post; onNew: () => void }) {
       </div>
 
       <div className="post-r">
-        <Who name={post.owner} avatar={post.avatar} line={kinds.join(", ")} />
+        <Who name={post.owner} avatar={post.avatar} line={kinds.join(", ")} ring={post.site === "instagram"} />
         {post.caption ? <p className="cap sc selectable">{post.caption}</p> : null}
         {rows.length > 1 ? (
           <Check on={n === rows.length} onClick={l.toggleAll} disabled={l.running}>
@@ -242,6 +245,15 @@ export function PostScreen({ post, onNew }: { post: Post; onNew: () => void }) {
               </div>
             );
           })}
+          {music ? (
+            <div className="post-row still">
+              <Pic src={music.thumbnail} />
+              <span className="gr el">
+                {t("Sound")} <span className="t3">{music.duration > 0 ? formatDuration(music.duration) : "MP3"}</span>
+              </span>
+              <Act grab={l.grabs.get(musicKey)} onStart={playMusic} onStop={() => l.grabs.stop(musicKey)} name="MP3" idle="note" />
+            </div>
+          ) : null}
         </div>
         <div className="post-opts">
           {rows.length > 1 ? <FolderCheck disabled={l.running} /> : <i />}

@@ -35,6 +35,7 @@ const COMMANDS: &[&str] = &[
     "update_ytdlp",
     "check_ytdlp",
     "app_version",
+    "updated_by_system",
     "choose_download_dir",
     "forget_download_dir",
     "save_converted",

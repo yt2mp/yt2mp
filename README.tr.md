@@ -25,7 +25,7 @@ içinde tarayıcısı olan ücretsiz masaüstü uygulaması. Hesap yok, sunucu y
 | Platform | Dosya |
 |---|---|
 | Windows | `yt2mp_x.y.z_x64-setup.exe` (kullanıcıya özel, kendini günceller) veya `yt2mp_x.y.z_x64_en-US.msi` (tüm bilgisayara) |
-| Linux | `yt2mp_x.y.z_amd64.AppImage` |
+| Linux | `yt2mp_x.y.z_amd64.deb` (Debian, Ubuntu, Mint), `yt2mp-x.y.z-1.x86_64.rpm` (Fedora) or `yt2mp_x.y.z_amd64.AppImage` |
 | Android | [`yt2mp_0.8.3_android.apk`](https://github.com/yt2mp/yt2mp/releases/tag/v0.8.3) |
 
 Hepsi **[son sürümde](https://github.com/yt2mp/yt2mp/releases/latest)**.

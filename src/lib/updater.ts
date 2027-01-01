@@ -8,6 +8,7 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { updatedBySystem } from "@/lib/api";
 
 const SKIP_KEY = "yt2mp.skippedVersion";
 const RELEASES_URL = "https://github.com/yt2mp/yt2mp/releases/latest";
@@ -19,6 +20,8 @@ export interface Available {
   /// not launched through the AppImage runtime, chiefly. The UI offers a
   /// download link instead of an Update button in that case.
   canInstall: boolean;
+  /// A package manager brings the new version, so there is nothing to press.
+  bySystem: boolean;
   /// Held so install() can act on the same object check() returned.
   handle: Update;
 }
@@ -79,6 +82,7 @@ export async function look(): Promise<Available | null> {
     version: update.version,
     notes: update.body ?? null,
     canInstall: await canSelfInstall(),
+    bySystem: await updatedBySystem().catch(() => false),
     handle: update,
   };
 }

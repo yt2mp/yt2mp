@@ -48,7 +48,9 @@ jobs:
             artifact: "nsis/*-setup.exe"
             platform: windows-x86_64
           - os: ubuntu-22.04
-            target: appimage
+            # The .deb and .rpm are for people to download (and the AUR package
+            # is made from the .deb); the updater manifest keeps the AppImage.
+            target: appimage,deb,rpm
             artifact: "appimage/*.AppImage"
             platform: linux-x86_64
 
@@ -77,6 +79,9 @@ jobs:
       # failed the first 0.6.2 run — pkg-config found nothing and the build
       # died before it ever reached the bundler. 22.04 carries both, so the
       # pin stays; only the package name was wrong.
+      #
+      # Ayatana, not the old libappindicator3: the bundler makes the .deb depend
+      # on whichever is installed here, and Debian 12 and later only have this one.
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-22.04'
         run: |
@@ -85,7 +90,7 @@ jobs:
             libwebkit2gtk-4.1-dev \
             libjavascriptcoregtk-4.1-dev \
             libsoup-3.0-dev \
-            libappindicator3-dev \
+            libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf \
             libfuse2
@@ -242,6 +247,17 @@ jobs:
           files: |
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/msi/*.msi.sig
+
+      - name: Attach the .deb and .rpm (Linux only, still a draft)
+        if: matrix.os == 'ubuntu-22.04'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
 
   # Builds latest.json from both platforms' signatures and uploads it. This is
   # the file the app polls, so it goes up only after both builds succeeded —

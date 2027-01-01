@@ -105,7 +105,7 @@ export interface PlaylistInfo {
   entries: PlaylistEntry[];
 }
 
-/** One picture or video of an Instagram post or story. */
+/** One picture or video of an Instagram post or story, or a TikTok photo post. */
 export interface PostItem {
   video: boolean;
   url: string;
@@ -118,6 +118,7 @@ export interface PostItem {
 }
 
 export interface Post {
+  site: Platform;
   id: string;
   url: string;
   owner: string;
@@ -125,6 +126,8 @@ export interface Post {
   caption: string;
   story: boolean;
   items: PostItem[];
+  /** The music under a TikTok photo post. */
+  sound?: { url: string; duration: number };
 }
 
 /** Another video an AI search may have meant. */
@@ -769,6 +772,11 @@ export function checkYtdlp(): Promise<YtdlpCheck> {
 /// always matches what was actually installed.
 export function appVersion(): Promise<string> {
   return invoke<string>("app_version");
+}
+
+/// True when a package manager (the AUR, on Arch) brings new versions.
+export function updatedBySystem(): Promise<boolean> {
+  return invoke<boolean>("updated_by_system");
 }
 
 export interface ToolProgress {

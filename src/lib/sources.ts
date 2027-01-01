@@ -106,7 +106,7 @@ export function downloadTarget(raw: string): DownloadTarget | null {
   } else if (tab === "tiktok") {
     // vm.tiktok.com/XXXX and vt.tiktok.com/XXXX are single-video short links.
     const short = host.startsWith("vm.") || host.startsWith("vt.");
-    sure = short ? path.length > 1 : /^\/(@[^/]+\/video\/\d+|v\/\d+|t\/\w+|video\/\d+)/.test(path);
+    sure = short ? path.length > 1 : /^\/(@[^/]+\/(video|photo)\/\d+|v\/\d+|t\/\w+|video\/\d+)/.test(path);
   } else if (tab === "twitch") {
     sure = host.startsWith("clips.")
       ? path.length > 1

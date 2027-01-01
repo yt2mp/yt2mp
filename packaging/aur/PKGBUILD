@@ -1,0 +1,23 @@
+# Maintainer: Abdurrahman
+# Version and checksum are written by scripts/aur.mjs after each release.
+pkgname=yt2mp-bin
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="Free downloader and converter for YouTube, Spotify, Deezer, TikTok, Instagram, X and Twitch"
+arch=('x86_64')
+url="https://yt2mp.albis.dev"
+license=('GPL-3.0-or-later')
+depends=('gtk3' 'libayatana-appindicator' 'webkit2gtk-4.1')
+optdepends=('gst-plugins-good: play a preview before downloading' 'gst-libav: play a preview before downloading')
+provides=('yt2mp')
+conflicts=('yt2mp')
+# Stripping breaks yt-dlp: its Python code is stored behind the program itself.
+options=('!strip' '!debug')
+source=("https://github.com/yt2mp/yt2mp/releases/download/v${pkgver}/yt2mp_${pkgver}_amd64.deb")
+sha256sums=('SKIP')
+
+package() {
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  # The app reads this and leaves updating to pacman.
+  touch "$pkgdir/usr/lib/yt2mp/updated-by-system"
+}

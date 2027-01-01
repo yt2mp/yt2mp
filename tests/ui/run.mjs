@@ -95,6 +95,18 @@ const checks = {
     await a.paste("Insta", "https://www.instagram.com/p/P1/", data.post());
     await a.see("slow.mornings");
   },
+  "tiktok: a photo post, its picture and its sound": async (a) => {
+    await a.paste("TikTok", "https://vt.tiktok.com/ZS1/", data.tiktokPhotos());
+    await a.see("Camp, before the rain.");
+    await a.click("Download: MP3");
+    const [sound] = await a.started(1);
+    ok(sound.format === "mp3" && sound.url.endsWith("/video/7412"), JSON.stringify(sound));
+    await a.ev("fake.finish()");
+    await wait(300);
+    await a.click("Save");
+    const photo = (await a.started(2))[1];
+    ok(photo.format === "photo" && photo.url === "https://cdn.example/49", JSON.stringify(photo));
+  },
   "every refusal is said in plain words": async (a) => {
     for (const [why, said] of [
       ["Instagram needs you to be logged in for this post.", "This one needs a login."],
@@ -131,6 +143,16 @@ const checks = {
     await a.type(`${PANE} input, ${PANE} textarea`, WATCH);
     await a.until(`document.querySelector(${js(`${PANE} svg[role=img] path, ${PANE} svg[role=img] rect`)})`, "the code");
     ok((await a.ev(code)) !== ours, "the code didn't change with the link");
+  },
+  "updates: on Linux GitHub is offered, unless the system brings them": async (a) => {
+    for (const bySystem of [false, true]) {
+      await a.goto();
+      await a.ev(`window.__TAURI_OS_PLUGIN_INTERNALS__.platform = "linux"`);
+      await a.answer("plugin:updater|check", { rid: 1, currentVersion: "1.0.0", version: "9.9.9" });
+      await a.answer("updated_by_system", bySystem);
+      await a.see("Version 9.9.9 is " + (bySystem ? "out. It comes with your system updates." : "on GitHub."));
+      ok((await a.ev(`document.body.innerText.includes("Open GitHub")`)) === !bySystem, "the wrong button");
+    }
   },
   "a broken answer shows the crash screen, not a blank window": async (a) => {
     await a.paste("YouTube", WATCH, { kind: "video", video: { ...data.video().video, qualities: 5, title: null } });

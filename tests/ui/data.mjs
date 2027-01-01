@@ -34,10 +34,18 @@ export const clips = () => ({
 });
 export const tall = (platform = "tiktok", more = {}) =>
   video({ title: "Found this behind the campsite. Nobody else was there.", uploader: "trail.notes", duration: 34, platform, canEmbed: false, thumbnail: "https://picsum.photos/id/15/607/1080", webpageUrl: "https://www.tiktok.com/@trail.notes/video/7412", qualities: [q(1080, 14.8e6, null), q(720, 7.1e6, null), q(540, 4.2e6, null)], audioFormats: [], details: { ...details, description: "x" }, ...more });
+export const tiktokPhotos = (n = 1) => ({
+  kind: "post",
+  post: {
+    site: "tiktok", id: "T1", url: "https://www.tiktok.com/@trail.notes/photo/7412", owner: "trail.notes", avatar: "https://picsum.photos/id/106/80", caption: "Camp, before the rain.", story: false,
+    items: [49, 45, 77].slice(0, n).map((id) => ({ video: false, url: `https://cdn.example/${id}`, thumb: `https://picsum.photos/id/${id}/736/491`, width: 736, height: 491, duration: 0, taken: 0 })),
+    sound: { url: "https://www.tiktok.com/@trail.notes/video/7412", duration: 16 },
+  },
+});
 export const post = (story = false) => ({
   kind: "post",
   post: {
-    id: story ? "S1" : "P1", url: `https://www.instagram.com/${story ? "stories/slow.mornings/1" : "p/P1"}/`, owner: "slow.mornings", avatar: "https://picsum.photos/id/106/80", caption: story ? "" : "Five from the coast. Two of them move.", story,
+    site: "instagram", id: story ? "S1" : "P1", url: `https://www.instagram.com/${story ? "stories/slow.mornings/1" : "p/P1"}/`, owner: "slow.mornings", avatar: "https://picsum.photos/id/106/80", caption: story ? "" : "Five from the coast. Two of them move.", story,
     items: [[49, 1], [45, 0], [77, 1], [106, 0], [102, 0]].slice(0, story ? 4 : 5).map(([id, v], i) => ({ video: !!v, url: `https://cdn.example/${id}`, thumb: `https://picsum.photos/id/${id}/${story ? "607/1080" : "800/1000"}`, width: 1080, height: story ? 1920 : 1350, duration: v ? 18 : 0, taken: story ? Math.floor(Date.now() / 1000) - 3600 * (5 - i) : 0 })),
   },
 });

@@ -73,10 +73,10 @@ export default function UpdatesPage({ busy }: { busy: boolean }) {
         <div className="gr">
           <h1>yt2mp {version}</h1>
           <p className={app === "offline" ? "bad" : "t2"}>
-            {found ? t("Version {v} is out.", { v: found.version }) : app === "newest" ? t("You have the newest one.") : app === "offline" ? t("Couldn't reach the internet. Check your connection and try again.") : t("Free and open source.")}
+            {found ? t(found.bySystem ? "Version {v} is out. It comes with your system updates." : "Version {v} is out.", { v: found.version }) : app === "newest" ? t("You have the newest one.") : app === "offline" ? t("Couldn't reach the internet. Check your connection and try again.") : t("Free and open source.")}
           </p>
         </div>
-        {found ? (
+        {found?.bySystem ? null : found ? (
           <Btn main disabled={app === "busy" || (busy && found.canInstall)} title={found.canInstall ? wait : undefined} onClick={() => void install(found)}>
             {app === "busy" ? t("Updating") : found.canInstall ? t("Update") : t("Get it from GitHub")}
           </Btn>

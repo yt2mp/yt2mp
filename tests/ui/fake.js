@@ -23,6 +23,7 @@
   Object.assign(handlers, {
     tools_status: () => ({ ready: true, missing: [], ytdlp_version: "2026.12.20" }),
     app_version: () => "1.0.0",
+    updated_by_system: () => false,
     download_folder: () => "D:\\Videos",
     start_download: (a) => run(a.id, a),
     convert_file: (a) => run(a.id, a),
